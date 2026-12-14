@@ -1,6 +1,7 @@
 mod cloudflared;
 mod language;
 mod tunnels;
+mod updates;
 use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
 
 #[tauri::command]
@@ -14,7 +15,16 @@ fn open_window(app: AppHandle) -> tauri::Result<()> {
     app.emit("session", "visible")
 }
 
+pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
+    builder_with_releases(updates::github)
+}
+
+// Native WebView tests run with an offline release source by default.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
+    builder_with_releases(|| None)
+}
+
+fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("managed-tunnels")
@@ -28,12 +38,13 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
                 })
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
             ));
+            updates::start(app.handle(), fetch)?;
             let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
                 .icon_templated(tauri::include_image!("icons/icon.png"))
@@ -68,6 +79,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             language::get_language,
             language::set_language,
             cloudflared::cloudflared_version,
+            updates::check_cloudflared_update,
             tunnels::add_tunnel,
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,

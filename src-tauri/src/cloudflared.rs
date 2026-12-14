@@ -2,7 +2,15 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = include_str!("../cloudflared/version");
+pub(crate) const VERSION: &str = include_str!("../cloudflared/version");
+
+pub(crate) fn cpu(arch: &str) -> Result<&'static str, &'static str> {
+    match arch {
+        "x86_64" => Ok("amd64"),
+        "aarch64" => Ok("arm64"),
+        _ => Err("unsupported"),
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Bundle {
@@ -32,11 +40,7 @@ impl Bundle {
     }
 
     pub(crate) fn verified(&self) -> Result<(PathBuf, String), &'static str> {
-        let cpu = match self.arch {
-            "x86_64" => "amd64",
-            "aarch64" => "arm64",
-            _ => return Err("unsupported"),
-        };
+        let cpu = cpu(self.arch)?;
         let path = self.resources.join("cloudflared").join(cpu);
         let output = (self.probe)(&path)?;
         let version = output

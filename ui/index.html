@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="tunnels.css">
     <script defer src="tunnels.js"></script>
     <script defer src="version.js"></script>
+    <script type="module" src="updates.js"></script>
   </head>
   <body>
     <main>
@@ -62,9 +63,16 @@
           </select>
         </div>
         <p role="alert" hidden></p>
+        <div class="updates">
+          <div>
+            <strong id="cloudflared-version" role="status"></strong>
+            <div id="update-result" role="status"></div>
+            <small id="last-check"></small>
+          </div>
+          <button type="button" id="check-update" data-i18n="checkUpdate" disabled>Check for updates</button>
+        </div>
         <p data-i18n="hint">Closing this window keeps the app running. Use the cloud in the menu bar to reopen it or quit.</p>
       </section>
-      <footer id="cloudflared-version" role="status"></footer>
     </main>
   </body>
 </html>
