@@ -15,6 +15,10 @@ fn main() {
     let (ready, loaded) = mpsc::channel();
     let mut context = tauri::generate_context!();
     context.config_mut().identifier = format!("io.github.lupin72.test.{}", uuid::Uuid::new_v4());
+    let dir = tempfile::tempdir().unwrap();
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(dir.path().into()),
+    );
     let app = cloudflared_ui::builder()
         .on_page_load(move |_, page| {
             if matches!(page.event(), PageLoadEvent::Finished) {

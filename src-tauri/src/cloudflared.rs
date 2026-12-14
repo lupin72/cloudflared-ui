@@ -2,7 +2,15 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const VERSION: &str = include_str!("../cloudflared/version");
+pub(crate) const VERSION: &str = include_str!("../cloudflared/version");
+
+pub(crate) fn cpu(arch: &str) -> Result<&'static str, &'static str> {
+    match arch {
+        "x86_64" => Ok("amd64"),
+        "aarch64" => Ok("arm64"),
+        _ => Err("unsupported"),
+    }
+}
 
 pub(crate) struct Bundle {
     resources: PathBuf,
@@ -14,11 +22,7 @@ pub(crate) struct Bundle {
 pub(crate) async fn cloudflared_version(
     bundle: tauri::State<'_, Bundle>,
 ) -> Result<String, &'static str> {
-    let cpu = match bundle.arch {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        _ => return Err("unsupported"),
-    };
+    let cpu = cpu(bundle.arch)?;
     let path = bundle.resources.join("cloudflared").join(cpu);
     let probe = bundle.probe;
     let output = tauri::async_runtime::spawn_blocking(move || probe(&path))
