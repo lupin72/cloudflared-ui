@@ -15,13 +15,19 @@ fn main() {
         std::process::exit(1);
     });
     let (ready, loaded) = mpsc::channel();
+    let mut context = tauri::generate_context!();
+    let dir = std::env::temp_dir().join(format!("cloudflared-ui-lifecycle-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(dir.clone()),
+    );
     let app = cloudflared_ui::builder()
         .on_page_load(move |_, page| {
             if matches!(page.event(), PageLoadEvent::Finished) {
                 ready.send(()).unwrap();
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .unwrap();
     let handle = app.handle().clone();
     let (sender, events) = mpsc::channel();
@@ -69,4 +75,5 @@ fn main() {
     });
     assert_eq!(app.run_return(|_, _| {}), 0);
     scenario.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

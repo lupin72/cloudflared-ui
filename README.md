@@ -33,3 +33,13 @@ Per ripetere la verifica dal menu con l’app in esecuzione
 2. Chiudila con il pulsante rosso. La nuvola deve rimanere nella barra dei menu.
 3. Riapri la finestra dalla nuvola e verifica che l’app sia ancora assente dal Dock.
 4. Scegli **Esci** e verifica che la nuvola scompaia e il comando nel terminale termini.
+
+## Lingua e aspetto
+
+In **Preferenze → Lingua** scegli **Come macOS**, **Italiano** o **English**. La scelta vale per la finestra e il menu della nuvola, anche al riavvio. La modalità automatica legge la lingua principale del Mac all’avvio e quando viene selezionata. Per le lingue non supportate usa l’inglese. La finestra segue l’aspetto chiaro o scuro di macOS.
+
+Per verificare il menu, passa da italiano a inglese e controlla che **Apri Cloudflared UI** e **Esci** diventino **Open Cloudflared UI** e **Quit**. Cambia aspetto nelle impostazioni di macOS con la finestra aperta e controlla la leggibilità delle etichette.
+
+### Aggiungere una sezione
+
+Inserisci la sezione in `main` prima delle preferenze. Per il testo statico aggiungi la stessa chiave nei due dizionari di `ui/language.js` e applica `data-i18n` al solo elemento di testo. Per contenuti dinamici leggi `document.documentElement.lang` e ascolta `language-changed` su `window` con `event.detail.locale` (`it` o `en`). Lascia i messaggi originali dei log fuori dalla traduzione.

@@ -1,18 +1,43 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cloudflared UI</title>
     <link rel="stylesheet" href="style.css">
+    <script type="module" src="language.js"></script>
   </head>
   <body>
     <main>
-      <svg viewBox="0 0 32 32" width="56" height="56" aria-hidden="true">
-        <path d="M10 24a7 7 0 0 1-2-13.7A9 9 0 0 1 25 13a5.5 5.5 0 0 1 0 11Z"/>
-      </svg>
-      <h1>Cloudflared UI</h1>
-      <p>Chiudi questa finestra per lasciare l’app attiva. Puoi riaprirla o uscire dall’icona a forma di nuvola nella barra dei menu.</p>
+      <header class="app-header">
+        <svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true">
+          <path d="M10 24a7 7 0 0 1-2-13.7A9 9 0 0 1 25 13a5.5 5.5 0 0 1 0 11Z"/>
+        </svg>
+        <h1>Cloudflared UI</h1>
+        <span class="session-status">
+          <span aria-hidden="true">✓</span>
+          <span data-i18n="active">App running</span>
+        </span>
+      </header>
+
+      <section class="settings" aria-labelledby="preferences">
+        <h2 id="preferences" data-i18n="preferences">Preferences</h2>
+        <div class="language-row">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <ellipse cx="12" cy="12" rx="4" ry="10"/>
+            <path d="M2 12h20"/>
+          </svg>
+          <label for="language" data-i18n="language">Language</label>
+          <select id="language" disabled>
+            <option value="system" data-i18n="system">System default</option>
+            <option value="it" lang="it">Italiano</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </div>
+        <p role="alert" hidden></p>
+        <p data-i18n="hint">Closing this window keeps the app running. Use the cloud in the menu bar to reopen it or quit.</p>
+      </section>
     </main>
   </body>
 </html>
