@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light dark;
+  font: 15px/1.5 system-ui, sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+
+body {
+  margin: 0;
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  text-align: center;
+}
+
+main {
+  max-width: 24rem;
+  padding: 1.5rem;
+}
+
+svg { fill: #f6821f; }
+h1 { margin: 0; font-size: 1.6rem; }
+p { margin: .5rem 0 0; opacity: .75; }

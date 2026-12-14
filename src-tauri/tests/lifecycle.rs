@@ -1,0 +1,72 @@
+// A native macOS event loop must run on the main thread.
+use std::{sync::mpsc, thread, time::Duration};
+use tauri::{webview::PageLoadEvent, Listener, Manager};
+
+fn main() {
+    // Fail the executable even if the scenario panics while the event loop is still running.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        std::process::exit(1);
+    }));
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(40));
+        eprintln!("Session did not terminate");
+        std::process::exit(1);
+    });
+    let (ready, loaded) = mpsc::channel();
+    let app = cloudflared_ui::builder()
+        .on_page_load(move |_, page| {
+            if matches!(page.event(), PageLoadEvent::Finished) {
+                ready.send(()).unwrap();
+            }
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let handle = app.handle().clone();
+    let (sender, events) = mpsc::channel();
+    app.listen("session", move |event| {
+        sender.send(event.payload().to_owned()).unwrap();
+    });
+
+    let scenario = thread::spawn(move || {
+        let timeout = Duration::from_secs(10);
+        loaded.recv_timeout(timeout).expect("WebView did not load");
+        let tray = handle.tray_by_id("status").expect("menu bar icon");
+        assert!(tray.rect().unwrap().is_some());
+        let window = handle.get_webview_window("main").unwrap();
+        assert!(!window.is_visible().unwrap());
+        let original = window.ns_window().unwrap();
+        let open = || {
+            window
+                .eval("window.__TAURI__.core.invoke('open_window')")
+                .unwrap();
+            assert_eq!(
+                events.recv_timeout(timeout).expect("open_window"),
+                r#""visible""#
+            );
+            assert!(window.is_visible().unwrap());
+            assert_eq!(handle.webview_windows().len(), 1);
+            assert_eq!(
+                handle
+                    .get_webview_window("main")
+                    .unwrap()
+                    .ns_window()
+                    .unwrap(),
+                original
+            );
+        };
+        open();
+        open();
+
+        window.close().unwrap();
+        assert_eq!(events.recv_timeout(timeout).expect("close"), r#""hidden""#);
+        assert!(!window.is_visible().unwrap());
+        open();
+
+        window.eval("window.__TAURI__.core.invoke('quit')").unwrap();
+        assert_eq!(events.recv_timeout(timeout).expect("quit"), r#""exiting""#);
+    });
+    assert_eq!(app.run_return(|_, _| {}), 0);
+    scenario.join().unwrap();
+}
