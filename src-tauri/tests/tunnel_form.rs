@@ -1,0 +1,67 @@
+// WKWebView needs a native main-thread event loop.
+use std::{
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{webview::PageLoadEvent, Manager};
+
+fn main() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        std::process::exit(1);
+    }));
+    let (ready, loaded) = mpsc::channel();
+    let mut context = tauri::generate_context!();
+    context.config_mut().identifier = format!("io.github.lupin72.test.{}", uuid::Uuid::new_v4());
+    let app = cloudflared_ui::builder()
+        .on_page_load(move |_, page| {
+            if matches!(page.event(), PageLoadEvent::Finished) {
+                ready.send(()).unwrap();
+            }
+        })
+        .build(context)
+        .unwrap();
+    let handle = app.handle().clone();
+    let scenario = thread::spawn(move || {
+        let timeout = Duration::from_secs(10);
+        loaded.recv_timeout(timeout).unwrap();
+        let window = handle.get_webview_window("main").unwrap();
+        let check = |script: &str| {
+            let deadline = Instant::now() + timeout;
+            loop {
+                let (tx, rx) = mpsc::channel();
+                window
+                    .eval_with_callback(script, move |value| tx.send(value).unwrap())
+                    .unwrap();
+                if rx.recv_timeout(timeout).unwrap() == "true" {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "Condition failed: {script}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        check("document.querySelector('#tunnels button[type=submit]').disabled === false");
+        window
+            .eval(
+                r#"
+          document.documentElement.lang = "en";
+          document.querySelector('#tunnel-name').value = "Synthetic";
+          document.querySelector('#tunnel-token').value = "invalid";
+          document.querySelector('#tunnels button[type=button]').click();
+        "#,
+            )
+            .unwrap();
+        check("document.querySelector('#tunnel-token').type === 'text' && document.querySelector('#tunnels button').textContent === 'Hide'");
+        window
+            .eval("document.querySelector('#tunnels form').requestSubmit()")
+            .unwrap();
+        check("document.querySelector('#tunnel-token').type === 'password' && document.querySelector('#tunnels [role=status]').textContent === 'Check the token or command.'");
+        window.eval("document.documentElement.lang = 'it'").unwrap();
+        check("document.querySelector('#tunnels [role=status]').textContent === 'Controlla il token o il comando.'");
+        window.eval("window.__TAURI__.core.invoke('quit')").unwrap();
+    });
+    assert_eq!(app.run_return(|_, _| {}), 0);
+    scenario.join().unwrap();
+}
