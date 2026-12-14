@@ -1,0 +1,18 @@
+{
+  "productName": "Cloudflared UI",
+  "identifier": "io.github.lupin72.cloudflared-ui",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "title": "Cloudflared UI",
+      "visible": false,
+      "width": 640,
+      "height": 420,
+      "minWidth": 360,
+      "minHeight": 280
+    }],
+    "security": { "csp": "default-src 'self'; style-src 'self'" }
+  }
+}
