@@ -1,4 +1,5 @@
 mod cloudflared;
+mod tunnels;
 
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager,
@@ -18,6 +19,7 @@ fn open_window(app: AppHandle) -> tauri::Result<()> {
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
@@ -57,7 +59,9 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .invoke_handler(tauri::generate_handler![
             open_window,
             quit,
-            cloudflared::cloudflared_version
+            cloudflared::cloudflared_version,
+            tunnels::add_tunnel,
+            tunnels::list_tunnels
         ])
 }
 
