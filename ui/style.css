@@ -76,3 +76,5 @@ main {
 .language-row select { font: inherit; margin-left: auto; max-width: 100%; }
 .settings p { margin: 8px 2px 0; color: var(--secondary); }
 .settings [role="alert"] { color: var(--error); }
+
+#cloudflared-version { color: var(--secondary); font-size: 12px; }

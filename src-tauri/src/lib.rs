@@ -1,3 +1,4 @@
+mod cloudflared;
 mod language;
 mod tunnels;
 use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
@@ -18,6 +19,9 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .setup(|app| {
             app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
+            app.manage(cloudflared::Bundle::native(
+                app.path().resource_dir().unwrap_or_default(),
+            ));
             let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
                 .icon_templated(tauri::include_image!("icons/icon.png"))
@@ -51,6 +55,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             quit,
             language::get_language,
             language::set_language,
+            cloudflared::cloudflared_version,
             tunnels::add_tunnel,
             tunnels::list_tunnels
         ])
