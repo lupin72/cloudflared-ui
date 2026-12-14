@@ -1,0 +1,15 @@
+.DS_Store
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.dmg
+*.app/
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+.scratch/
