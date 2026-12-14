@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::State;
 
+pub(crate) mod controls;
+
 trait Credentials: Send + Sync + 'static {
+    fn get(&self, id: &str) -> Result<Vec<u8>, ()>;
     fn add(&self, id: &str, token: &str) -> Result<(), ()>;
     fn remove(&self, id: &str) -> Result<(), ()>;
 }
@@ -11,6 +14,9 @@ trait Credentials: Send + Sync + 'static {
 struct Keychain(String);
 
 impl Credentials for Keychain {
+    fn get(&self, id: &str) -> Result<Vec<u8>, ()> {
+        security_framework::passwords::get_generic_password(&self.0, id).map_err(|_| ())
+    }
     fn add(&self, id: &str, token: &str) -> Result<(), ()> {
         // Add only, so a failed save can never overwrite an existing credential.
         security_framework::os::macos::keychain::SecKeychain::default()
@@ -26,6 +32,7 @@ pub(crate) struct Store {
     dir: PathBuf,
     credentials: Box<dyn Credentials>,
     writer: Mutex<()>,
+    processes: Mutex<controls::Processes>,
 }
 impl Store {
     pub(crate) fn local(dir: PathBuf) -> Self {
@@ -39,6 +46,7 @@ impl Store {
             dir,
             credentials: Box::new(credentials),
             writer: Mutex::new(()),
+            processes: Mutex::default(),
         }
     }
 }

@@ -14,6 +14,14 @@ fn token() -> String {
 #[derive(Default, Clone)]
 struct Memory(std::sync::Arc<Mutex<std::collections::HashMap<String, String>>>);
 impl Credentials for Memory {
+    fn get(&self, id: &str) -> Result<Vec<u8>, ()> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|s| s.as_bytes().to_vec())
+            .ok_or(())
+    }
     fn add(&self, id: &str, token: &str) -> Result<(), ()> {
         let mut keys = self.0.lock().unwrap();
         if keys.contains_key(id) {
@@ -35,7 +43,11 @@ fn invoke(
 ) -> Result<Value, Value> {
     let app = mock_builder()
         .manage(Store::new(dir.path().into(), credentials))
-        .invoke_handler(tauri::generate_handler![add_tunnel, list_tunnels])
+        .invoke_handler(tauri::generate_handler![
+            add_tunnel,
+            list_tunnels,
+            super::controls::tunnel_status
+        ])
         .build(mock_context(noop_assets()))
         .unwrap();
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -81,6 +93,9 @@ fn reopen_returns_only_metadata_with_literal_name() {
 fn denied_keychain_leaves_no_tunnel() {
     struct Denied;
     impl Credentials for Denied {
+        fn get(&self, _: &str) -> Result<Vec<u8>, ()> {
+            Err(())
+        }
         fn add(&self, _: &str, _: &str) -> Result<(), ()> {
             Err(())
         }
@@ -108,6 +123,9 @@ fn denied_keychain_leaves_no_tunnel() {
 fn retry_after_disk_failure_does_not_find_a_stranded_credential() {
     struct DiskFailure(Memory, PathBuf);
     impl Credentials for DiskFailure {
+        fn get(&self, _: &str) -> Result<Vec<u8>, ()> {
+            Err(())
+        }
         fn add(&self, id: &str, token: &str) -> Result<(), ()> {
             self.0.add(id, token)?;
             std::fs::rename(&self.1, self.1.with_extension("offline")).unwrap();
@@ -227,3 +245,22 @@ fn mac_keychain_round_trip() {
         Some(-25300)
     );
 }
+
+#[test]
+fn saved_tunnel_is_stopped_until_explicit_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = Memory::default();
+    invoke(
+        &dir,
+        keys.clone(),
+        "add_tunnel",
+        json!({"name":"Synthetic","token":token()}),
+    )
+    .unwrap();
+    assert_eq!(
+        invoke(&dir, keys, "tunnel_status", json!({})),
+        Ok(json!([{"id":ID,"state":"stopped","seconds":0}]))
+    );
+}
+
+mod controls;

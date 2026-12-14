@@ -6,8 +6,13 @@
   const token = form.querySelector("#tunnel-token");
   const toggle = form.querySelector("button[type=button]");
   const submit = form.querySelector("button[type=submit]");
+  const startNow = form.querySelector("#start-now");
+  const rows = new Map();
   const messages = {
     it: {
+      startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
+      starting: "In avvio", checking: "In verifica", connected: "Connesso", reconnecting: "In riconnessione",
+      error: "Errore di avvio o connessione", unknown: "Stato non disponibile",
       title: "Tunnel", name: "Nome", token: "Token o comando di installazione Cloudflare",
       show: "Mostra", hide: "Nascondi", add: "Aggiungi tunnel", saved: "Tunnel salvato.",
       invalidName: "Inserisci un nome.", invalidToken: "Controlla il token o il comando.",
@@ -16,6 +21,9 @@
       cleanup: "Salvataggio fallito. Verifica la voce nel Portachiavi."
     },
     en: {
+      startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
+      starting: "Starting", checking: "Checking connection", connected: "Connected", reconnecting: "Reconnecting",
+      error: "Start or connection failed", unknown: "Status unavailable",
       title: "Tunnels", name: "Name", token: "Token or Cloudflare installation command",
       show: "Show", hide: "Hide", add: "Add tunnel", saved: "Tunnel saved.",
       invalidName: "Enter a name.", invalidToken: "Check the token or command.",
@@ -34,9 +42,12 @@
     token.labels[0].textContent = text.token;
     toggle.textContent = token.type === "password" ? text.show : text.hide;
     submit.textContent = text.add;
+    startNow.labels[0].textContent = text.startNow;
+    rows.forEach(row => render(row, text));
     form.querySelector("[role=status]").textContent = status ? text[status] : "";
   }
   new MutationObserver(translate).observe(document.documentElement, { attributeFilter: ["lang"] });
+  window.addEventListener("language-changed", translate);
   translate();
 
   function mask() {
@@ -53,12 +64,68 @@
   window.addEventListener("blur", mask);
   document.addEventListener("visibilitychange", mask);
 
+  function render(row, text = messages[document.documentElement.lang] ?? messages.en) {
+    const { state, seconds } = row;
+    const duration = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, "0")).join(":");
+    row.label.textContent = text[state] + (state === "connected" ? " · " + duration : "");
+    row.label.dataset.state = state;
+    row.active = ["starting", "connected", "reconnecting", "checking"].includes(state);
+    row.button.textContent = row.active ? text.stop : text.start;
+    row.button.disabled = row.pending || state === "unknown";
+  }
+
+  let revision = 0;
+  async function refresh() {
+    const request = ++revision;
+    try {
+      const states = await invoke("tunnel_status");
+      if (request !== revision) return;
+      for (const { id, state, seconds } of states) {
+        const row = rows.get(id);
+        if (row) render(Object.assign(row, { state, seconds }));
+      }
+    } catch {
+      if (request === revision) rows.forEach(row => render(Object.assign(row, { state: "unknown" })));
+    }
+  }
+
+  async function control(id) {
+    const row = rows.get(id);
+    row.pending = true;
+    render(row);
+    try {
+      await invoke(row.active ? "stop_tunnel" : "start_tunnel", { id });
+    } catch (error) {
+      if (error === "storage") {
+        status = "storage";
+        translate();
+      }
+    } finally {
+      row.pending = false;
+      await refresh();
+    }
+  }
+
+  window.__TAURI__.event.listen("tunnel-state", refresh).catch(() => {});
+  window.addEventListener("focus", refresh);
+  setInterval(() => { if (rows.size && !document.hidden) refresh(); }, 1000);
+
   function appendTunnel(tunnel) {
     const row = document.createElement("li");
-    row.textContent = tunnel.name;
+    const identity = document.createElement("div");
+    identity.textContent = tunnel.name;
     const id = document.createElement("small");
     id.textContent = tunnel.id;
-    row.append(id);
+    identity.append(id);
+    const label = document.createElement("span");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.addEventListener("click", () => control(tunnel.id));
+    row.append(identity, label, button);
+    const item = { label, button, state: "stopped", seconds: 0 };
+    rows.set(tunnel.id, item);
+    render(item);
     section.querySelector("ul").append(row);
   }
 
@@ -69,9 +136,12 @@
     mask();
     submit.disabled = name.disabled = token.disabled = true;
     try {
-      appendTunnel(await invoke("add_tunnel", { name: name.value, token: token.value }));
+      const tunnel = await invoke("add_tunnel", { name: name.value, token: token.value });
+      const start = startNow.checked;
+      appendTunnel(tunnel);
       form.reset();
       status = "saved";
+      if (start) await control(tunnel.id);
     } catch (error) {
       status = Object.hasOwn(messages.en, error) ? error : "storage";
     } finally {
@@ -82,6 +152,7 @@
 
   invoke("list_tunnels").then(tunnels => {
     tunnels.forEach(appendTunnel);
+    refresh();
     submit.disabled = false;
   }).catch(() => {
     status = "storage";

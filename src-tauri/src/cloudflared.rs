@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 const VERSION: &str = include_str!("../cloudflared/version");
 
+#[derive(Clone)]
 pub(crate) struct Bundle {
     resources: PathBuf,
     arch: &'static str,
@@ -14,24 +15,39 @@ pub(crate) struct Bundle {
 pub(crate) async fn cloudflared_version(
     bundle: tauri::State<'_, Bundle>,
 ) -> Result<String, &'static str> {
-    let cpu = match bundle.arch {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        _ => return Err("unsupported"),
-    };
-    let path = bundle.resources.join("cloudflared").join(cpu);
-    let probe = bundle.probe;
-    let output = tauri::async_runtime::spawn_blocking(move || probe(&path))
+    let bundle = bundle.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || bundle.verified().map(|(_, version)| version))
         .await
-        .map_err(|_| "failed")??;
-    let version = output
-        .strip_prefix("cloudflared version ")
-        .and_then(|line| line.split_whitespace().next())
-        .ok_or("failed")?;
-    if version != VERSION.trim() {
-        return Err("unexpected");
+        .map_err(|_| "failed")?
+}
+
+impl Bundle {
+    #[cfg(test)]
+    pub(crate) fn simulated(resources: PathBuf) -> Self {
+        Self {
+            resources,
+            arch: "x86_64",
+            probe: |_| Ok("cloudflared version 2026.12.0".into()),
+        }
     }
-    Ok(version.to_owned())
+
+    pub(crate) fn verified(&self) -> Result<(PathBuf, String), &'static str> {
+        let cpu = match self.arch {
+            "x86_64" => "amd64",
+            "aarch64" => "arm64",
+            _ => return Err("unsupported"),
+        };
+        let path = self.resources.join("cloudflared").join(cpu);
+        let output = (self.probe)(&path)?;
+        let version = output
+            .strip_prefix("cloudflared version ")
+            .and_then(|line| line.split_whitespace().next())
+            .ok_or("failed")?;
+        if version != VERSION.trim() {
+            return Err("unexpected");
+        }
+        Ok((path, version.to_owned()))
+    }
 }
 
 #[cfg(test)]
