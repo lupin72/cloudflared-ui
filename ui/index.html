@@ -6,6 +6,8 @@
     <title>Cloudflared UI</title>
     <link rel="stylesheet" href="style.css">
     <script type="module" src="language.js"></script>
+    <link rel="stylesheet" href="tunnels.css">
+    <script defer src="tunnels.js"></script>
   </head>
   <body>
     <main>
@@ -19,6 +21,25 @@
           <span data-i18n="active">App running</span>
         </span>
       </header>
+
+      <section id="tunnels" aria-labelledby="tunnel-title">
+        <h2 id="tunnel-title"></h2>
+        <ul></ul>
+        <form autocomplete="off">
+          <label for="tunnel-name"></label>
+          <input id="tunnel-name" required>
+          <label for="tunnel-token"></label>
+          <div class="credential">
+            <input id="tunnel-token" type="password" autocomplete="off"
+                   spellcheck="false" autocapitalize="off" required>
+            <button type="button" aria-controls="tunnel-token"></button>
+          </div>
+          <div class="actions">
+            <span role="status"></span>
+            <button type="submit" disabled></button>
+          </div>
+        </form>
+      </section>
 
       <section class="settings" aria-labelledby="preferences">
         <h2 id="preferences" data-i18n="preferences">Preferences</h2>

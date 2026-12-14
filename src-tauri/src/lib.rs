@@ -1,4 +1,5 @@
 mod language;
+mod tunnels;
 use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
 
 #[tauri::command]
@@ -15,6 +16,7 @@ fn open_window(app: AppHandle) -> tauri::Result<()> {
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
             let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
@@ -48,7 +50,9 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             open_window,
             quit,
             language::get_language,
-            language::set_language
+            language::set_language,
+            tunnels::add_tunnel,
+            tunnels::list_tunnels
         ])
 }
 

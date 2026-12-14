@@ -141,11 +141,16 @@ fn main() {
 }
 
 fn expect_language(window: &WebviewWindow, preference: &str, locale: &str) {
-    let label = if locale == "it" { "Lingua" } else { "Language" };
+    let (label, tunnels) = if locale == "it" {
+        ("Lingua", "Tunnel")
+    } else {
+        ("Language", "Tunnels")
+    };
     expect(
         window,
         &format!(
             "document.documentElement.lang === '{locale}' &&
+        document.querySelector('#tunnel-title').textContent === '{tunnels}' &&
         document.querySelector('label[for=language]').textContent === '{label}' &&
         document.querySelector('#language:enabled')?.value === '{preference}'"
         ),

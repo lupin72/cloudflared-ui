@@ -86,9 +86,10 @@ pub fn set_language(app: AppHandle, preference: Preference) -> tauri::Result<Lan
     let language = Language::resolve(preference);
     let dir = app.path().app_config_dir()?;
     fs::create_dir_all(&dir)?;
-    let temp = dir.join("language.json.tmp");
-    fs::write(&temp, serde_json::to_vec(&preference)?)?;
-    fs::rename(temp, dir.join("language.json"))?;
+    let temp = tempfile::NamedTempFile::new_in(&dir)?;
+    serde_json::to_writer(&temp, &preference)?;
+    temp.persist(dir.join("language.json"))
+        .map_err(|error| error.error)?;
 
     let state = app.state::<LanguageState>();
     let (open, quit) = language.labels();
