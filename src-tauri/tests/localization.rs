@@ -1,0 +1,158 @@
+// Each app launch needs its own macOS main thread and native event loop.
+use std::{
+    process::Command,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{webview::PageLoadEvent, Listener, Manager, WebviewWindow};
+
+fn expect(window: &WebviewWindow, condition: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (send, receive) = mpsc::channel();
+        window
+            .eval_with_callback(format!("Boolean({condition})"), move |result| {
+                send.send(result).unwrap();
+            })
+            .unwrap();
+        let result = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+        if result == "true" {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Expected {condition}, got {result}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn main() {
+    let Ok(identifier) = std::env::var("CF_TEST_IDENTIFIER") else {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let identifier = format!("io.github.lupin72.localization-test-{nonce}");
+        let dir = std::env::temp_dir().join(&identifier);
+        std::fs::create_dir(&dir).unwrap();
+        let passed = ["(it-IT)", "(it-IT)", "(en-US)", "(en-US)"]
+            .iter()
+            .enumerate()
+            .all(|(step, system)| {
+                Command::new(std::env::current_exe().unwrap())
+                    .env("CF_TEST_IDENTIFIER", &identifier)
+                    .env("CF_TEST_STEP", step.to_string())
+                    .args(["-AppleLanguages", system])
+                    .status()
+                    .unwrap()
+                    .success()
+            });
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(passed);
+        return;
+    };
+    assert!(identifier.starts_with("io.github.lupin72.localization-test-"));
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        std::process::exit(1);
+    }));
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(30));
+        panic!("App did not exit");
+    });
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(std::env::temp_dir().join(&identifier)),
+    );
+    context.config_mut().identifier = identifier;
+    let (ready, loaded) = mpsc::channel();
+    let app = cloudflared_ui::builder()
+        .on_page_load(move |_, page| {
+            if matches!(page.event(), PageLoadEvent::Finished) {
+                ready.send(()).unwrap();
+            }
+        })
+        .build(context)
+        .unwrap();
+    let handle = app.handle().clone();
+    let (send, changes) = mpsc::channel();
+    app.listen("language-changed", move |event| {
+        send.send(event.payload().to_owned()).unwrap();
+    });
+    let scenario = thread::spawn(move || {
+        loaded.recv_timeout(Duration::from_secs(10)).unwrap();
+        let window = handle.get_webview_window("main").unwrap();
+        let step = std::env::var("CF_TEST_STEP").unwrap();
+        let (preference, locale, next) = match step.as_str() {
+            "0" => ("system", "it", "en"),
+            "1" => ("en", "en", "it"),
+            "2" => ("it", "it", "system"),
+            "3" => ("system", "en", ""),
+            _ => unreachable!(),
+        };
+        window.eval("window.__TAURI__.core.invoke('get_language').then(value => window.current = value)").unwrap();
+        expect(&window, &format!("window.current?.preference === '{preference}' && window.current.locale === '{locale}'"));
+        expect_language(&window, preference, locale);
+        if step == "0" {
+            window.show().unwrap();
+            window.set_theme(Some(tauri::Theme::Light)).unwrap();
+            expect(
+                &window,
+                "matchMedia('(prefers-color-scheme: light)').matches",
+            );
+            window.eval("window.lightBackground = getComputedStyle(document.documentElement).backgroundColor").unwrap();
+            window.set_theme(Some(tauri::Theme::Dark)).unwrap();
+            expect(
+                &window,
+                "matchMedia('(prefers-color-scheme: dark)').matches",
+            );
+            expect(&window, "window.lightBackground && getComputedStyle(document.documentElement).backgroundColor !== window.lightBackground");
+            window.set_theme(None).unwrap();
+        }
+        if !next.is_empty() {
+            window
+                .eval(format!(
+                    r#"
+                const log = document.createElement('pre');
+                log.textContent = 'Synthetic connection ready';
+                document.body.append(log);
+                const select = document.querySelector('#language');
+                select.value = '{next}';
+                select.dispatchEvent(new Event('change'));
+            "#
+                ))
+                .unwrap();
+            let expected = if next == "it" { "it" } else { "en" };
+            let payload = changes.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&payload).unwrap(),
+                serde_json::json!({"preference": next, "locale": expected})
+            );
+            expect_language(&window, next, expected);
+            expect(&window, "log.textContent === 'Synthetic connection ready'");
+        }
+        handle.exit(0);
+    });
+    assert_eq!(app.run_return(|_, _| {}), 0);
+    scenario.join().unwrap();
+}
+
+fn expect_language(window: &WebviewWindow, preference: &str, locale: &str) {
+    let (label, tunnels) = if locale == "it" {
+        ("Lingua", "Tunnel")
+    } else {
+        ("Language", "Tunnels")
+    };
+    expect(
+        window,
+        &format!(
+            "document.documentElement.lang === '{locale}' &&
+        document.querySelector('#tunnel-title').textContent === '{tunnels}' &&
+        document.querySelector('label[for=language]').textContent === '{label}' &&
+        document.querySelector('#language:enabled')?.value === '{preference}'"
+        ),
+    );
+}

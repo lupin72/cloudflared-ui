@@ -35,6 +35,16 @@ Per ripetere la verifica dal menu con l’app in esecuzione
 3. Riapri la finestra dalla nuvola e verifica che l’app sia ancora assente dal Dock.
 4. Scegli **Esci** e verifica che la nuvola scompaia e il comando nel terminale termini.
 
+## Lingua e aspetto
+
+In **Preferenze → Lingua** scegli **Come macOS**, **Italiano** o **English**. La scelta vale per la finestra e il menu della nuvola, anche al riavvio. La modalità automatica legge la lingua principale del Mac all’avvio e quando viene selezionata. Per le lingue non supportate usa l’inglese. La finestra segue l’aspetto chiaro o scuro di macOS.
+
+Per verificare il menu, passa da italiano a inglese e controlla che **Apri Cloudflared UI** e **Esci** diventino **Open Cloudflared UI** e **Quit**. Cambia aspetto nelle impostazioni di macOS con la finestra aperta e controlla la leggibilità delle etichette.
+
+### Aggiungere una sezione
+
+Inserisci la sezione in `main` prima delle preferenze. Per il testo statico aggiungi la stessa chiave nei due dizionari di `ui/language.js` e applica `data-i18n` al solo elemento di testo. Per contenuti dinamici leggi `document.documentElement.lang` e ascolta `language-changed` su `window` con `event.detail.locale` (`it` o `en`). Lascia i messaggi originali dei log fuori dalla traduzione.
+
 ## cloudflared incluso
 
 Prima di usare Cargo direttamente, esegui `./scripts/cloudflared.sh` dalla radice. La CLI Tauri esegue questo passaggio automaticamente per `dev` e `build`. Alla prima esecuzione serve la rete. Le successive verificano i file locali. Se un file non supera i controlli, rimuovi solo la copia indicata in `src-tauri/cloudflared/` e ripeti il comando.

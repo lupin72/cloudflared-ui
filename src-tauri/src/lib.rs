@@ -1,9 +1,7 @@
 mod cloudflared;
+mod language;
 mod tunnels;
-
-use tauri::{
-    menu::MenuBuilder, tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager,
-};
+use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
 
 #[tauri::command]
 fn open_window(app: AppHandle) -> tauri::Result<()> {
@@ -24,11 +22,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
             ));
-            let menu = MenuBuilder::new(app)
-                .text("open", "Apri Cloudflared UI")
-                .separator()
-                .text("quit", "Esci")
-                .build()?;
+            let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
                 .icon_templated(tauri::include_image!("icons/icon.png"))
                 .tooltip("Cloudflared UI")
@@ -59,6 +53,8 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .invoke_handler(tauri::generate_handler![
             open_window,
             quit,
+            language::get_language,
+            language::set_language,
             cloudflared::cloudflared_version,
             tunnels::add_tunnel,
             tunnels::list_tunnels
