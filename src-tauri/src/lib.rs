@@ -1,3 +1,5 @@
+mod cloudflared;
+
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager,
 };
@@ -17,6 +19,9 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
+            app.manage(cloudflared::Bundle::native(
+                app.path().resource_dir().unwrap_or_default(),
+            ));
             let menu = MenuBuilder::new(app)
                 .text("open", "Apri Cloudflared UI")
                 .separator()
@@ -49,7 +54,11 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![open_window, quit])
+        .invoke_handler(tauri::generate_handler![
+            open_window,
+            quit,
+            cloudflared::cloudflared_version
+        ])
 }
 
 #[tauri::command]

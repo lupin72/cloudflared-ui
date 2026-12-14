@@ -7,6 +7,7 @@ edition = "2021"
 tauri-build = "2"
 
 [dependencies]
+sha2 = "0.11"
 tauri = { version = "2.13", features = ["tray-icon"] }
 
 [features]
@@ -16,3 +17,7 @@ custom-protocol = ["tauri/custom-protocol"]
 [[test]]
 name = "lifecycle"
 harness = false
+
+[dev-dependencies]
+tauri = { version = "2.13", features = ["test"] }
+tempfile = "3"

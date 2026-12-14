@@ -1,7 +1,16 @@
 {
   "productName": "Cloudflared UI",
   "identifier": "io.github.lupin72.cloudflared-ui",
-  "build": { "frontendDist": "../ui" },
+  "build": {
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "./scripts/cloudflared.sh",
+    "beforeDevCommand": "./scripts/cloudflared.sh"
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "resources": ["cloudflared/"]
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [{
