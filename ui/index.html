@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cloudflared UI</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="tunnels.css">
+    <script defer src="tunnels.js"></script>
   </head>
   <body>
     <main>
@@ -13,6 +15,24 @@
       </svg>
       <h1>Cloudflared UI</h1>
       <p>Chiudi questa finestra per lasciare l’app attiva. Puoi riaprirla o uscire dall’icona a forma di nuvola nella barra dei menu.</p>
+      <section id="tunnels" aria-labelledby="tunnel-title">
+        <h2 id="tunnel-title"></h2>
+        <ul></ul>
+        <form autocomplete="off">
+          <label for="tunnel-name"></label>
+          <input id="tunnel-name" required>
+          <label for="tunnel-token"></label>
+          <div class="credential">
+            <input id="tunnel-token" type="password" autocomplete="off"
+                   spellcheck="false" autocapitalize="off" required>
+            <button type="button" aria-controls="tunnel-token"></button>
+          </div>
+          <div class="actions">
+            <span role="status"></span>
+            <button type="submit" disabled></button>
+          </div>
+        </form>
+      </section>
     </main>
   </body>
 </html>
