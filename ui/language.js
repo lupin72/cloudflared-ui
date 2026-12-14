@@ -3,6 +3,7 @@ const { invoke } = window.__TAURI__.core;
 const messages = {
   it: {
     active: "App attiva",
+    checkUpdate: "Verifica aggiornamenti",
     preferences: "Preferenze",
     language: "Lingua",
     system: "Come macOS",
@@ -11,6 +12,7 @@ const messages = {
   },
   en: {
     active: "App running",
+    checkUpdate: "Check for updates",
     preferences: "Preferences",
     language: "Language",
     system: "System default",

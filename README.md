@@ -41,6 +41,12 @@ In **Preferenze → Lingua** scegli **Come macOS**, **Italiano** o **English**. 
 
 Per verificare il menu, passa da italiano a inglese e controlla che **Apri Cloudflared UI** e **Esci** diventino **Open Cloudflared UI** e **Quit**. Cambia aspetto nelle impostazioni di macOS con la finestra aperta e controlla la leggibilità delle etichette.
 
+### Aggiornamenti di cloudflared
+
+In **Preferenze** trovi la versione inclusa, l’esito e la data dell’ultimo controllo. **Verifica aggiornamenti** interroga subito [l’ultima release ufficiale](https://api.github.com/repos/cloudflare/cloudflared/releases/latest). L’app controlla al primo avvio e poi ogni sette giorni, anche con la finestra chiusa. Se la scadenza passa mentre l’app è chiusa, il controllo avviene al prossimo avvio. Anche un tentativo senza rete viene ricordato e puoi riprovare subito dal pulsante.
+
+La verifica usa solo i metadati della release stabile e richiede un archivio ufficiale per la CPU del Mac. Non scarica né installa eseguibili. I test usano risposte simulate e non contattano GitHub.
+
 ### Aggiungere una sezione
 
 Inserisci la sezione in `main` prima delle preferenze. Per il testo statico aggiungi la stessa chiave nei due dizionari di `ui/language.js` e applica `data-i18n` al solo elemento di testo. Per contenuti dinamici leggi `document.documentElement.lang` e ascolta `language-changed` su `window` con `event.detail.locale` (`it` o `en`). Lascia i messaggi originali dei log fuori dalla traduzione.

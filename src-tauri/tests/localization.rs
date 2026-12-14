@@ -5,7 +5,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{webview::PageLoadEvent, Listener, Manager, WebviewWindow};
+use tauri::{webview::PageLoadEvent, Emitter, Listener, Manager, WebviewWindow};
 
 fn expect(window: &WebviewWindow, condition: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -82,6 +82,10 @@ fn main() {
     app.listen("language-changed", move |event| {
         send.send(event.payload().to_owned()).unwrap();
     });
+    let (send, checks) = mpsc::channel();
+    app.listen("cloudflared-update", move |event| {
+        send.send(event.payload().to_owned()).unwrap();
+    });
     let scenario = thread::spawn(move || {
         loaded.recv_timeout(Duration::from_secs(10)).unwrap();
         let window = handle.get_webview_window("main").unwrap();
@@ -97,6 +101,23 @@ fn main() {
         expect(&window, &format!("window.current?.preference === '{preference}' && window.current.locale === '{locale}'"));
         expect_language(&window, preference, locale);
         if step == "0" {
+            expect(
+                &window,
+                "document.querySelector('#update-result')?.textContent.includes('rete')",
+            );
+            expect(
+                &window,
+                "document.querySelector('#last-check')?.textContent.includes('Ultimo controllo')",
+            );
+            while checks.try_recv().is_ok() {}
+            window
+                .eval("document.querySelector('#check-update').click()")
+                .unwrap();
+            let payload = checks.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&payload).unwrap()["status"],
+                "network"
+            );
             window.show().unwrap();
             window.set_theme(Some(tauri::Theme::Light)).unwrap();
             expect(
@@ -132,6 +153,18 @@ fn main() {
                 serde_json::json!({"preference": next, "locale": expected})
             );
             expect_language(&window, next, expected);
+            if step == "0" {
+                expect(&window, "document.querySelector('#update-result').textContent.includes('network') && document.querySelector('#check-update').textContent === 'Check for updates'");
+                handle
+                    .emit(
+                        "cloudflared-update",
+                        serde_json::json!({
+                            "checkedAt": 1800000000, "status": "available", "latest": "2027.1.0"
+                        }),
+                    )
+                    .unwrap();
+                expect(&window, "document.querySelector('#update-result').textContent === 'Version available 2027.1.0'");
+            }
             expect(&window, "log.textContent === 'Synthetic connection ready'");
         }
         handle.exit(0);
