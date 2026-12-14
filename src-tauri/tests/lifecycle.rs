@@ -1,3 +1,5 @@
+#[path = "lifecycle/version.rs"]
+mod version;
 // A native macOS event loop must run on the main thread.
 use std::{sync::mpsc, thread, time::Duration};
 use tauri::{webview::PageLoadEvent, Listener, Manager};
@@ -36,6 +38,7 @@ fn main() {
         assert!(tray.rect().unwrap().is_some());
         let window = handle.get_webview_window("main").unwrap();
         assert!(!window.is_visible().unwrap());
+        version::check(&window);
         let original = window.ns_window().unwrap();
         let open = || {
             window

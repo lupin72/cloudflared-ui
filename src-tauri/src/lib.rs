@@ -1,3 +1,4 @@
+mod cloudflared;
 mod tunnels;
 
 use tauri::{
@@ -20,6 +21,9 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .setup(|app| {
             app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
+            app.manage(cloudflared::Bundle::native(
+                app.path().resource_dir().unwrap_or_default(),
+            ));
             let menu = MenuBuilder::new(app)
                 .text("open", "Apri Cloudflared UI")
                 .separator()
@@ -55,6 +59,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .invoke_handler(tauri::generate_handler![
             open_window,
             quit,
+            cloudflared::cloudflared_version,
             tunnels::add_tunnel,
             tunnels::list_tunnels
         ])

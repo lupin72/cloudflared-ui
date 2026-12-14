@@ -17,6 +17,7 @@ Servono gli strumenti da riga di comando di Xcode e Rust stabile. Se hai install
 Dalla radice del progetto esegui
 
 ```sh
+./scripts/cloudflared.sh
 cd src-tauri
 cargo run --locked
 ```
@@ -33,3 +34,18 @@ Per ripetere la verifica dal menu con l’app in esecuzione
 2. Chiudila con il pulsante rosso. La nuvola deve rimanere nella barra dei menu.
 3. Riapri la finestra dalla nuvola e verifica che l’app sia ancora assente dal Dock.
 4. Scegli **Esci** e verifica che la nuvola scompaia e il comando nel terminale termini.
+
+## cloudflared incluso
+
+Prima di usare Cargo direttamente, esegui `./scripts/cloudflared.sh` dalla radice. La CLI Tauri esegue questo passaggio automaticamente per `dev` e `build`. Alla prima esecuzione serve la rete. Le successive verificano i file locali. Se un file non supera i controlli, rimuovi solo la copia indicata in `src-tauri/cloudflared/` e ripeti il comando.
+
+La [release Cloudflare 2026.12.0](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.0) è fissata per entrambe le CPU. Per aggiornare i riferimenti, confronta i digest degli archivi nello script con `assets[].digest` dell’[API GitHub](https://api.github.com/repos/cloudflare/cloudflared/releases/tags/2026.12.0). I checksum nel testo della release corrispondono invece agli eseguibili estratti e sono fissati nei file `.sha256` insieme alla versione in `src-tauri/cloudflared/`. Lo script verifica anche il tipo di CPU e la firma Developer ID di Cloudflare (68WVV388M8). I binari generati sono esclusi da Git.
+
+Con Node e npm, per creare e controllare una build locale per la CPU corrente
+
+```sh
+npx --yes @tauri-apps/cli@2.13.1 build --debug --bundles app -- --locked
+./scripts/cloudflared.sh "$PWD/src-tauri/target/debug/bundle/macos/Cloudflared UI.app"
+```
+
+Per verificare una copia installata, passa allo script il percorso assoluto della sua `.app`. In questa modalità lo script verifica entrambe le risorse senza scaricare o modificare file. Avvia la copia e apri la finestra dalla nuvola. Controlla che mostri la versione prevista anche senza cloudflared nel PATH.
