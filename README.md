@@ -30,6 +30,12 @@ Inserisci il nome e il token di un tunnel già configurato oppure incolla il com
 
 Usa **Avvia** e **Ferma** nella riga del tunnel. **Connesso** e la durata si basano sulla conferma di almeno una connessione a Cloudflare da parte del processo avviato dall’app. La raggiungibilità del servizio di origine va verificata separatamente. **In verifica** indica una risposta incerta. **In riconnessione** indica che tutte le connessioni confermate sono cadute. Chiudendo la finestra i tunnel rimangono attivi. **Esci** arresta i processi gestiti dall’app.
 
+### Processi esterni
+
+La finestra mostra in sola lettura i processi `cloudflared` visibili a macOS. Il PID identifica il processo locale. La sua presenza da sola non conferma una connessione a Cloudflare. L’app non legge gli argomenti o l’ambiente dei processi esterni e non richiede privilegi aggiuntivi.
+
+Quando un’altra sessione dell’app usa gli stessi dati locali, l’app confronta il PID e l’ora di avvio registrati per il tunnel con quelli di macOS e impedisce un secondo avvio. Per i servizi e i processi da terminale senza questa registrazione indica **Tunnel non identificato** e lascia disponibile **Avvia**. In questo caso controlla quale tunnel è già attivo prima di avviarlo. I comandi di arresto e **Esci** agiscono solo sui processi avviati nella sessione corrente.
+
 ## Verifica del ciclo di vita
 
 In una sessione grafica macOS esegui `cargo test --locked` da `src-tauri`. Il test apre una WebView reale, invoca i comandi Tauri e verifica gli eventi di sessione, la visibilità e l’identità della finestra nativa.
