@@ -1,3 +1,4 @@
+mod logs;
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
 use crate::cloudflared::Bundle;
@@ -144,7 +145,8 @@ pub(crate) fn start_tunnel<R: Runtime>(
                 child: cmd.spawn().map_err(|_| ())?,
                 _home: home,
             };
-            let endpoint = readiness::Endpoint::watch(&mut managed.child)?;
+            let output = logs::Output::new(app.clone(), id.clone(), &token)?;
+            let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
             let mut stdin = managed.child.stdin.take().unwrap();
             thread::Builder::new()
                 .spawn(move || {

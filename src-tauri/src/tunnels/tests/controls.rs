@@ -200,3 +200,5 @@ fn quit_stops_managed_children_and_blocks_late_starts() {
 fn quit(app: tauri::AppHandle<MockRuntime>) {
     shutdown(&app);
 }
+
+mod logs;

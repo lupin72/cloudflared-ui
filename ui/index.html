@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="style.css">
     <script type="module" src="language.js"></script>
     <link rel="stylesheet" href="tunnels.css">
+    <link rel="stylesheet" href="logs.css">
+    <script defer src="logs.js"></script>
     <script defer src="tunnels.js"></script>
     <script defer src="version.js"></script>
     <script type="module" src="updates.js"></script>
@@ -45,6 +47,23 @@
             <button type="submit" disabled></button>
           </div>
         </form>
+      </section>
+
+      <section id="logs" aria-labelledby="logs-title">
+        <h2 id="logs-title"></h2>
+        <div>
+          <label for="log-tunnel">Tunnel</label>
+          <select id="log-tunnel"><option value=""></option></select>
+          <label for="log-level"></label>
+          <select id="log-level">
+            <option value=""></option>
+            <option value="info"></option>
+            <option value="warning"></option>
+            <option value="error"></option>
+          </select>
+        </div>
+        <p></p>
+        <ol role="log" tabindex="0" aria-labelledby="logs-title"></ol>
       </section>
 
       <section class="settings" aria-labelledby="preferences">
