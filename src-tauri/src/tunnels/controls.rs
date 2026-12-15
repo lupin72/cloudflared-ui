@@ -53,12 +53,12 @@ impl Drop for Managed {
 #[derive(Clone, Serialize)]
 pub(crate) struct Status {
     id: String,
-    state: &'static str,
+    pub(super) state: &'static str,
     seconds: u64,
 }
 
 impl Processes {
-    fn status(&self, id: String) -> Status {
+    pub(super) fn status(&self, id: String) -> Status {
         let state = self.entries.get(&id).map_or("stopped", |e| e.state);
         let seconds = self
             .entries
