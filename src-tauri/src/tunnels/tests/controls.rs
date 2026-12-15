@@ -8,6 +8,7 @@ use std::sync::{
     Arc,
 };
 struct Session {
+    keys: Memory,
     elapsed: Arc<AtomicU64>,
     window: WebviewWindow<MockRuntime>,
     events: mpsc::Receiver<Value>,
@@ -17,6 +18,13 @@ struct Session {
 
 impl Session {
     fn new(script: &str) -> Self {
+        Self::with_credentials(script, |keys, _| keys)
+    }
+
+    fn with_credentials<C: Credentials>(
+        script: &str,
+        credentials: impl FnOnce(Memory, PathBuf) -> C,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
         fs::create_dir(&bin).unwrap();
@@ -24,7 +32,11 @@ impl Session {
         fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         let elapsed = Arc::new(AtomicU64::default());
-        let store = Store::new(dir.path().into(), Memory::default());
+        let keys = Memory::default();
+        let store = Store::new(
+            dir.path().into(),
+            credentials(keys.clone(), dir.path().join("tunnels.json")),
+        );
         let clock = elapsed.clone();
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
@@ -34,6 +46,9 @@ impl Session {
             .manage(store)
             .invoke_handler(tauri::generate_handler![
                 add_tunnel,
+                crate::tunnels::changes::edit_tunnel,
+                crate::tunnels::changes::remove_tunnel,
+                list_tunnels,
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
@@ -49,6 +64,7 @@ impl Session {
             .build()
             .unwrap();
         let s = Self {
+            keys,
             elapsed,
             window,
             events,
@@ -109,8 +125,14 @@ fn failed_child_reports_error_without_echoing_credentials_and_can_restart() {
     }
 }
 
-#[test]
-fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
+fn ready_session(expected: &str) -> (Session, impl Fn(&str, u32)) {
+    ready_session_with_credentials(expected, |keys, _| keys)
+}
+
+fn ready_session_with_credentials<C: Credentials>(
+    expected: &str,
+    credentials: impl FnOnce(Memory, PathBuf) -> C,
+) -> (Session, impl Fn(&str, u32)) {
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -119,19 +141,22 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let s = Session::new(&format!(
-        r#"
+    let s = Session::with_credentials(
+        &format!(
+            r#"
  read -r secret
- test "$secret" = '{}' || exit 1
+ test "$secret" = '{}' || exec /bin/sleep 30
  test "$*" = "tunnel --config config.yml --no-autoupdate --metrics 127.0.0.1:0 --output json run --token-file /dev/stdin" || exit 2
  printf '%s' '{{"message":"Generated Connector '
  echo 'ID: {ID}"}}'
  echo '{{"message":"Starting metrics server on 127.0.0.1:{port}/metrics"}}' >&2
  exec /bin/sleep 30
  "#,
-        token()
-    ));
-    let respond = |connector: &str, count: u32| {
+            expected
+        ),
+        credentials,
+    );
+    let respond = move |connector: &str, count: u32| {
         let deadline = Instant::now() + Duration::from_secs(4);
         let mut socket = loop {
             if let Ok((socket, _)) = listener.accept() {
@@ -151,6 +176,12 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
         )
         .unwrap();
     };
+    (s, respond)
+}
+
+#[test]
+fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
+    let (s, respond) = ready_session(&token());
     s.action("start_tunnel").unwrap();
     s.event("starting");
     respond("11111111-2222-4333-8444-555555555555", 1);
@@ -200,3 +231,5 @@ fn quit_stops_managed_children_and_blocks_late_starts() {
 fn quit(app: tauri::AppHandle<MockRuntime>) {
     shutdown(&app);
 }
+
+mod changes;

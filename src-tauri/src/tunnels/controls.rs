@@ -68,6 +68,14 @@ impl Processes {
             .map_or(0, |t| (self.now)().duration_since(t).as_secs());
         Status { id, state, seconds }
     }
+    pub(super) fn detach(&mut self, app: &AppHandle<impl Runtime>, id: &str) -> Option<bool> {
+        let entry = self.entries.remove(id)?;
+        let running = entry.state != "error";
+        drop(entry);
+        self.notify(app, id);
+        Some(running)
+    }
+
     fn notify(&self, app: &AppHandle<impl Runtime>, id: &str) {
         let _ = app.emit("tunnel-state", self.status(id.into()));
     }
@@ -90,8 +98,7 @@ pub(crate) fn stop_tunnel<R: Runtime>(
     id: String,
 ) -> Result<(), &'static str> {
     let mut processes = store.processes.lock().unwrap();
-    processes.entries.remove(&id).ok_or("stopped")?;
-    processes.notify(&app, &id);
+    processes.detach(&app, &id).ok_or("stopped")?;
     Ok(())
 }
 
@@ -101,10 +108,11 @@ pub(crate) fn start_tunnel<R: Runtime>(
     store: State<'_, Store>,
     id: String,
 ) -> Result<(), &'static str> {
+    let mut processes = store.processes.lock().unwrap();
     if !list_tunnels(store.clone())?.iter().any(|t| t.id == id) {
         return Err("storage");
     }
-    let mut processes = store.processes.lock().unwrap();
+
     if processes.exiting {
         return Err("exiting");
     }
@@ -115,6 +123,26 @@ pub(crate) fn start_tunnel<R: Runtime>(
     {
         return Err("busy");
     }
+    launch(app, &mut processes, id);
+    Ok(())
+}
+
+pub(super) fn restart_if_running<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+) {
+    if processes
+        .entries
+        .get(&id)
+        .is_some_and(|entry| entry.state != "error")
+    {
+        processes.detach(&app, &id);
+        launch(app, processes, id);
+    }
+}
+
+pub(super) fn launch<R: Runtime>(app: AppHandle<R>, processes: &mut Processes, id: String) {
     processes.generation += 1;
     let generation = processes.generation;
     processes.entries.insert(
@@ -225,7 +253,6 @@ pub(crate) fn start_tunnel<R: Runtime>(
             }
         }
     });
-    Ok(())
 }
 
 fn prepare(

@@ -81,6 +81,8 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
             cloudflared::cloudflared_version,
             updates::check_cloudflared_update,
             tunnels::add_tunnel,
+            tunnels::changes::edit_tunnel,
+            tunnels::changes::remove_tunnel,
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,
             tunnels::controls::stop_tunnel,
