@@ -30,8 +30,9 @@ pub(crate) fn restore(app: &tauri::AppHandle<impl tauri::Runtime>) {
         return;
     };
     for tunnel in tunnels.into_iter().filter(|t| t.auto_start) {
-        if let Err(error) = super::controls::start_tunnel(app.clone(), store.clone(), tunnel.id) {
-            eprintln!("Avvio automatico non riuscito: {error}");
+        match super::controls::start_tunnel(app.clone(), store.clone(), tunnel.id) {
+            Ok(()) | Err("busy" | "external") => {}
+            Err(error) => eprintln!("Avvio automatico non riuscito: {error}"),
         }
     }
 }
