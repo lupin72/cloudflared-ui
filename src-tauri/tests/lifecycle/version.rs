@@ -24,6 +24,10 @@ pub fn check(window: &tauri::WebviewWindow) {
             _ => panic!("Unexpected version message: {text}"),
         }
     };
+    while eval("document.getElementById('app-version')?.textContent") != r#""Cloudflared UI 1.0.0""# {
+        assert!(Instant::now() < deadline, "Expected Cloudflared UI 1.0.0");
+        thread::sleep(Duration::from_millis(50));
+    }
     if std::env::var_os("EXPECT_BUNDLED_CLOUDFLARED").is_some() {
         assert!(version, "Missing installed cloudflared");
     }

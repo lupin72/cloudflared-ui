@@ -1,16 +1,31 @@
-# Cloudflared UI
+# Cloudflared UI 1.0
 
-Cloudflared UI è un progetto per gestire dal menu di macOS i tunnel già configurati su Cloudflare.
+Gestisci i tunnel già configurati su Cloudflare dalla barra dei menu di macOS. Un unico DMG per Mac Intel e Apple Silicon include entrambe le versioni di `cloudflared`. Per usare l’app serve **macOS 15 o successivo**. Non occorre installare strumenti da terminale.
 
-La prima versione prevede un DMG universale per Mac Intel e Apple Silicon, con Tauri, Rust e `cloudflared` integrato. Ogni tunnel potrà avviarsi automaticamente al login. I token saranno custoditi nel Portachiavi di macOS.
+## Installazione e prima apertura
 
-## Stato del progetto
+1. Procurati `Cloudflared-UI-1.0.0-universal.dmg` e il relativo `.sha256` da una fonte fidata. Per controllare la copia, nella stessa cartella esegui `shasum -a 256 -c Cloudflared-UI-1.0.0-universal.dmg.sha256`. Il confronto rileva errori di copia, ma da solo non identifica l’autore.
+2. Apri il DMG, trascina **Cloudflared UI** sul collegamento **Applications** e attendi la fine della copia. Espelli l’immagine prima di aprire l’app da Applicazioni.
+3. La build personale usa una firma ad hoc, senza Developer ID dell’app né notarizzazione. Se macOS blocca la prima apertura per lo sviluppatore non verificato, verifica la provenienza e usa **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque** per questa app. Se la firma o il checksum non tornano, interrompi l’installazione.
+4. Cerca la nuvola nella barra dei menu e scegli **Apri Cloudflared UI**. In Preferenze controlla le versioni dell’app e di cloudflared. L’avvio normale tenta la registrazione al login e il controllo degli aggiornamenti. Il Portachiavi può chiedere conferma anche dopo una nuova firma locale.
 
-La build di sviluppo include il menu e la finestra di gestione dei tunnel. Il DMG arriverà in un’attività successiva.
+Consulta [collaudo e limiti per CPU](docs/release-1.0.md) prima di distribuire una copia. Le specifiche sono nelle [GitHub Issues](https://github.com/lupin72/cloudflared-ui/issues). Evita di pubblicare token, comandi di installazione reali o log con dati personali.
 
-Le specifiche e le attività sono raccolte in [GitHub Issues](https://github.com/lupin72/cloudflared-ui/issues). Evita di pubblicare token, comandi di installazione reali o log con dati personali.
+## Generare il DMG su macOS
 
-## Avvio su macOS
+Servono una sessione grafica, gli strumenti da riga di comando di Xcode, Rust stabile con rustup, Node e npm. Dalla radice del progetto esegui
+
+```sh
+source "$HOME/.cargo/env"
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+./scripts/cloudflared.sh
+(cd src-tauri && cargo test --locked)
+./scripts/release.sh
+```
+
+La destinazione predefinita è `.scratch/release/`, ignorata da Git. Puoi indicare una nuova cartella con `./scripts/release.sh /percorso/nuovo`. Lo script conserva i file esistenti. Usa la CLI Tauri 2.13.1 e Cargo.lock, firma l’app, crea il DMG e ne verifica la copia installata in una cartella temporanea. La procedura è ripetibile, ma metadati del volume, date e toolchain possono cambiare il digest tra build. Usa sempre il checksum prodotto insieme all’immagine.
+
+## Avvio di sviluppo su macOS
 
 Servono gli strumenti da riga di comando di Xcode e Rust stabile. Se hai installato Rust con rustup senza modificare il profilo della shell, esegui `source "$HOME/.cargo/env"` nel terminale corrente.
 
@@ -42,7 +57,7 @@ Al risveglio del Mac o al ritorno della rete, l’app anticipa i tentativi in at
 
 Dopo cinque minuti consecutivi senza connessione, l’app invia un solo avviso per tunnel nella lingua selezionata. Il conteggio parte anche al primo avvio se il tunnel non riesce a connettersi. Una connessione confermata azzera il conteggio. **Ferma** annulla l’avviso in attesa.
 
-Per ricevere gli avvisi, apri la versione `.app` e autorizza le notifiche alla prima richiesta. Puoi cambiare il permesso in **Impostazioni di Sistema → Notifiche → Cloudflared UI**. L’eseguibile avviato con `cargo run` non invia notifiche di sistema.
+Per ricevere gli avvisi, apri la versione `.app` e autorizza le notifiche alla prima richiesta, quando scatta il primo avviso. Puoi cambiare il permesso in **Impostazioni di Sistema → Notifiche → Cloudflared UI**. L’eseguibile avviato con `cargo run` non invia notifiche di sistema.
 
 ### Processi esterni
 
@@ -52,7 +67,7 @@ Quando un’altra sessione dell’app usa gli stessi dati locali, l’app confro
 
 ## Avvio al login
 
-Su macOS 13 o successivo, apri una volta Cloudflared UI da Applicazioni. L’app usa `SMAppService` per registrarsi tra gli elementi di login dell’utente. Il bundle è configurato per la firma locale ad hoc. Se macOS richiede l’approvazione o l’avvio al login non è attivo, la finestra mostra un avviso. Controlla **Impostazioni di Sistema → Generali → Elementi login**. L’eseguibile di sviluppo avviato con `cargo run` non viene registrato.
+Apri una volta Cloudflared UI da Applicazioni. L’app usa `SMAppService` per registrarsi tra gli elementi di login dell’utente. Il bundle è configurato per la firma locale ad hoc. Se macOS richiede l’approvazione o l’avvio al login non è attivo, la finestra mostra un avviso. Controlla **Impostazioni di Sistema → Generali → Elementi login**. L’eseguibile di sviluppo avviato con `cargo run` non viene registrato.
 
 Seleziona **Avvio automatico** nel modulo di aggiunta o nella riga di un tunnel. A ogni nuova esecuzione, anche manuale, l’app avvia solo i tunnel selezionati e lascia la finestra nascosta. **Ferma** vale per la sessione corrente. Riaprire la finestra non riattiva il tunnel. Per verificare il ripristino senza disconnetterti, scegli **Esci** e riavvia l’app.
 

@@ -66,6 +66,30 @@ fn main() {
             );
         };
         open();
+        // Change only this test app's appearance, leaving macOS preferences alone.
+        for (theme, color) in [
+            (tauri::Theme::Light, "rgb(245, 245, 247)"),
+            (tauri::Theme::Dark, "rgb(30, 30, 32)"),
+        ] {
+            handle.set_theme(Some(theme));
+            let deadline = std::time::Instant::now() + timeout;
+            loop {
+                let (send, receive) = mpsc::channel();
+                window
+                    .eval_with_callback(
+                        "getComputedStyle(document.documentElement).backgroundColor",
+                        move |value| send.send(value).unwrap(),
+                    )
+                    .unwrap();
+                let actual = receive.recv_timeout(timeout).unwrap();
+                if actual == format!(r#""{color}""#) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "{theme:?}: {actual}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        handle.set_theme(None);
         open();
 
         window.close().unwrap();
