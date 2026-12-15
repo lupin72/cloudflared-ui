@@ -1,9 +1,11 @@
 pub(crate) mod external;
 mod logs;
 mod readiness;
+mod retry;
 use super::{list_tunnels, parse_token, Store};
 use crate::cloudflared::Bundle;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::Write,
@@ -21,6 +23,7 @@ pub(super) struct Processes {
     pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
     exiting: bool,
     entries: HashMap<String, Entry>,
+    rejected: HashMap<String, [u8; 32]>,
     generation: u64,
 }
 
@@ -30,12 +33,14 @@ impl Default for Processes {
             pids: Box::new(Vec::new),
             exiting: false,
             entries: HashMap::new(),
+            rejected: HashMap::new(),
             generation: 0,
             now: Box::new(Instant::now),
         }
     }
 }
 struct Entry {
+    retry: retry::Retry,
     since: Option<Instant>,
     generation: u64,
     child: Option<Managed>,
@@ -60,6 +65,8 @@ pub(crate) struct Status {
     id: String,
     pub(super) state: &'static str,
     seconds: u64,
+    #[serde(rename = "retryIn", skip_serializing_if = "Option::is_none")]
+    retry_in: Option<u64>,
 }
 
 impl Processes {
@@ -71,7 +78,16 @@ impl Processes {
             .filter(|e| e.state == "connected")
             .and_then(|e| e.since)
             .map_or(0, |t| (self.now)().duration_since(t).as_secs());
-        Status { id, state, seconds }
+        let retry_in = self
+            .entries
+            .get(&id)
+            .and_then(|e| e.retry.remaining((self.now)()));
+        Status {
+            id,
+            state,
+            seconds,
+            retry_in,
+        }
     }
     fn notify(&self, app: &AppHandle<impl Runtime>, id: &str) {
         let _ = app.emit("tunnel-state", self.status(id.into()));
@@ -95,6 +111,10 @@ pub(crate) fn stop_tunnel<R: Runtime>(
     id: String,
 ) -> Result<(), &'static str> {
     let mut processes = store.processes.lock().unwrap();
+    // A rejected session has already exited. Stopping cannot clear its credential error.
+    if processes.rejected.contains_key(&id) {
+        return Err("stopped");
+    }
     processes.entries.remove(&id).ok_or("stopped")?;
     processes.notify(&app, &id);
     Ok(())
@@ -116,16 +136,35 @@ pub(crate) fn start_tunnel<R: Runtime>(
     if processes
         .entries
         .get(&id)
-        .is_some_and(|e| e.state != "error")
+        .is_some_and(|e| !matches!(e.state, "error" | "rejected"))
     {
         return Err("busy");
     }
     let registration = external::Registration::reserve(&store.dir, &id)?;
+    if let Some(previous) = processes.rejected.get(&id).copied() {
+        let session = processes.entries.get(&id).map(|e| e.generation);
+        drop(processes);
+        let token = store.credentials.get(&id).map_err(|_| "keychain")?;
+        if previous == <[u8; 32]>::from(Sha256::digest(&token)) {
+            return Err("rejected");
+        }
+        processes = store.processes.lock().unwrap();
+        if processes.exiting {
+            return Err("exiting");
+        }
+        if processes.rejected.get(&id) != Some(&previous)
+            || processes.entries.get(&id).map(|e| e.generation) != session
+        {
+            return Err("busy");
+        }
+        processes.rejected.remove(&id);
+    }
     processes.generation += 1;
     let generation = processes.generation;
     processes.entries.insert(
         id.clone(),
         Entry {
+            retry: Default::default(),
             generation,
             since: None,
             child: None,
@@ -135,54 +174,13 @@ pub(crate) fn start_tunnel<R: Runtime>(
     processes.notify(&app, &id);
     thread::spawn(move || {
         let store = app.state::<Store>();
-        let prepared = prepare(&store, &app.state::<Bundle>(), &id);
-        let mut processes = store.processes.lock().unwrap();
-        let Some(entry) = processes
-            .entries
-            .get_mut(&id)
-            .filter(|e| e.generation == generation)
-        else {
-            return;
-        };
-        let (tx, rx) = mpsc::channel();
-        let result = prepared.and_then(|(mut cmd, home, token)| {
-            let mut managed = Managed {
-                child: cmd.spawn().map_err(|_| ())?,
-                _home: home,
-                _registration: registration,
-            };
-            let output = logs::Output::new(app.clone(), id.clone(), &token)?;
-            let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
-            managed._registration.publish(managed.child.id())?;
-            let mut stdin = managed.child.stdin.take().unwrap();
-            thread::Builder::new()
-                .spawn(move || {
-                    let _ = tx.send(stdin.write_all(&token).is_ok());
-                })
-                .map_err(|_| ())?;
-            Ok((managed, endpoint))
-        });
-        let Ok((managed, endpoint)) = result else {
-            entry.state = "error";
-            processes.notify(&app, &id);
-            return;
-        };
-        entry.child = Some(managed);
-        drop(processes);
-        let launched = Instant::now();
-        let mut written = false;
-        let mut next = launched;
-        loop {
-            thread::sleep(Duration::from_millis(100));
-            let target = *endpoint.lock().unwrap();
-            let probe = if written && target.complete() && Instant::now() >= next {
-                next = Instant::now() + Duration::from_secs(1);
-                Some(target.ready())
-            } else {
-                None
-            };
+        let mut first = Some(registration);
+        while let Some(registration) = first
+            .take()
+            .or_else(|| retry::wait(&store, &app, &id, generation))
+        {
+            let prepared = prepare(&store, &app.state::<Bundle>(), &id);
             let mut processes = store.processes.lock().unwrap();
-            let now = (processes.now)();
             let Some(entry) = processes
                 .entries
                 .get_mut(&id)
@@ -190,47 +188,122 @@ pub(crate) fn start_tunnel<R: Runtime>(
             else {
                 return;
             };
-            if !written {
-                written = match rx.try_recv() {
-                    Ok(true) => true,
-                    Err(mpsc::TryRecvError::Empty)
-                        if launched.elapsed() < Duration::from_secs(10) =>
-                    {
-                        false
-                    }
-                    _ => {
-                        entry.since = None;
-                        entry.child.take();
-                        entry.state = "error";
-                        processes.notify(&app, &id);
-                        return;
-                    }
-                };
-            }
-            if !matches!(entry.child.as_mut().unwrap().child.try_wait(), Ok(None)) {
-                entry.since = None;
-                entry.child.take();
+            let Ok((mut cmd, home, token)) = prepared else {
                 entry.state = "error";
                 processes.notify(&app, &id);
                 return;
-            }
-            if let Some(ready) = probe {
-                let state = match ready {
-                    Some(true) => "connected",
-                    _ if entry.state == "starting" => "starting",
-                    Some(false) => "reconnecting",
-                    None => "checking",
+            };
+            let fingerprint = Sha256::digest(&token).into();
+            let (tx, rx) = mpsc::channel();
+            let result: Result<_, ()> = (|| {
+                let mut managed = Managed {
+                    child: cmd.spawn().map_err(|_| ())?,
+                    _home: home,
+                    _registration: registration,
                 };
-                if entry.state != state {
-                    // An inconclusive probe cannot establish a disconnection.
-                    match ready {
-                        Some(true) => entry.since = entry.since.or(Some(now)),
-                        Some(false) => entry.since = None,
-                        None => {}
-                    }
-                    entry.state = state;
-                    processes.notify(&app, &id);
+                let output = logs::Output::new(app.clone(), id.clone(), &token)?;
+                let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
+                managed._registration.publish(managed.child.id())?;
+                let mut stdin = managed.child.stdin.take().unwrap();
+                thread::Builder::new()
+                    .spawn(move || {
+                        let _ = tx.send(stdin.write_all(&token).is_ok());
+                    })
+                    .map_err(|_| ())?;
+                Ok((managed, endpoint))
+            })();
+            let Ok((managed, readiness::Watch { endpoint, readers })) = result else {
+                continue;
+            };
+            entry.child = Some(managed);
+            drop(processes);
+            let launched = Instant::now();
+            let mut written = false;
+            let mut next = launched;
+            loop {
+                thread::sleep(Duration::from_millis(100));
+                let target = *endpoint.lock().unwrap();
+                let probe = if written && target.complete() && Instant::now() >= next {
+                    next = Instant::now() + Duration::from_secs(1);
+                    Some(target.ready())
+                } else {
+                    None
+                };
+                let mut processes = store.processes.lock().unwrap();
+                let now = (processes.now)();
+                let Some(entry) = processes
+                    .entries
+                    .get_mut(&id)
+                    .filter(|e| e.generation == generation)
+                else {
+                    return;
+                };
+                if !written {
+                    written = match rx.try_recv() {
+                        Ok(true) => true,
+                        Err(mpsc::TryRecvError::Empty)
+                            if launched.elapsed() < Duration::from_secs(10) =>
+                        {
+                            false
+                        }
+                        _ => break,
+                    };
                 }
+                if !matches!(entry.child.as_mut().unwrap().child.try_wait(), Ok(None)) {
+                    break;
+                }
+                if let Some(ready) = probe {
+                    if ready == Some(true) {
+                        endpoint.lock().unwrap().rejected = false;
+                        entry.retry = Default::default();
+                    }
+                    let state = match ready {
+                        Some(true) => "connected",
+                        _ if entry.state == "starting" => "starting",
+                        Some(false) => "reconnecting",
+                        None => "checking",
+                    };
+                    if entry.state != state {
+                        // An inconclusive probe cannot establish a disconnection.
+                        match ready {
+                            Some(true) => entry.since = entry.since.or(Some(now)),
+                            Some(false) => entry.since = None,
+                            None => {}
+                        }
+                        entry.state = state;
+                        processes.notify(&app, &id);
+                    }
+                }
+            }
+            // Reap before waiting for the final registration message on either pipe.
+            {
+                let mut processes = store.processes.lock().unwrap();
+                let Some(entry) = processes
+                    .entries
+                    .get_mut(&id)
+                    .filter(|e| e.generation == generation)
+                else {
+                    return;
+                };
+                entry.child.take();
+            }
+            for reader in readers {
+                let _ = reader.join();
+            }
+            if endpoint.lock().unwrap().rejected {
+                let mut processes = store.processes.lock().unwrap();
+                let Some(entry) = processes
+                    .entries
+                    .get_mut(&id)
+                    .filter(|e| e.generation == generation)
+                else {
+                    return;
+                };
+                entry.state = "rejected";
+                entry.since = None;
+                processes.rejected.insert(id.clone(), fingerprint);
+                processes.notify(&app, &id);
+                return;
             }
         }
     });

@@ -8,6 +8,7 @@ use std::sync::{
     Arc,
 };
 struct Session {
+    keys: Memory,
     elapsed: Arc<AtomicU64>,
     window: WebviewWindow<MockRuntime>,
     events: mpsc::Receiver<Value>,
@@ -38,7 +39,8 @@ impl Session {
             .unwrap()
             .success());
         let elapsed = Arc::new(AtomicU64::default());
-        let store = Store::new(data.unwrap_or(dir.path()).into(), Memory::default());
+        let keys = Memory::default();
+        let store = Store::new(data.unwrap_or(dir.path()).into(), keys.clone());
         let clock = elapsed.clone();
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
@@ -67,6 +69,7 @@ impl Session {
             .build()
             .unwrap();
         let s = Self {
+            keys,
             elapsed,
             window,
             events,
@@ -120,13 +123,23 @@ fn start_once_then_stop() {
 }
 
 #[test]
-fn failed_child_reports_error_without_echoing_credentials_and_can_restart() {
+fn transient_exits_retry_once_per_deadline_without_echoing_credentials() {
     let s = Session::new("cat >&2; exit 255");
-    for _ in 0..2 {
-        s.action("start_tunnel").unwrap();
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    for delay in [1, 2, 4, 8, 16, 32, 60, 60, 60] {
+        assert_eq!(
+            s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({"id":ID,"state":"retrying","seconds":0,"retryIn":delay})
+        );
+        assert_eq!(s.action("start_tunnel"), Err(json!("busy")));
+        s.elapsed.fetch_add(delay - 1, Ordering::Relaxed);
+        assert!(s.events.recv_timeout(Duration::from_millis(220)).is_err());
+        assert_eq!(s.call("tunnel_status", json!({})).unwrap()[0]["retryIn"], 1);
+        s.elapsed.fetch_add(1, Ordering::Relaxed);
         s.event("starting");
-        s.event("error");
     }
+    s.action("stop_tunnel").unwrap();
 }
 
 #[test]
@@ -375,6 +388,124 @@ fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
 }
 
 #[test]
+fn edge_rejection_suspends_relaunch_until_credentials_change() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        if test "$secret" = '{}'; then
+            echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}' >&2
+        fi
+        exit 1
+    "#,
+        token()
+    ));
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    s.elapsed.store(3600, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+    assert_eq!(s.action("start_tunnel"), Err(json!("rejected")));
+    let rotated = STANDARD.encode(
+        json!({"a":"abcdef0123456789abcdef0123456789","t":ID,
+        "s":STANDARD.encode([1;32])})
+        .to_string(),
+    );
+    s.keys.0.lock().unwrap().insert(ID.into(), rotated);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    s.action("stop_tunnel").unwrap();
+}
+
+#[test]
+fn internal_recovery_clears_earlier_rejection_and_resets_backoff() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        if /bin/mkdir "$0.attempt"; then
+            echo '{{"message":"Request failed","error":"Unauthorized: Invalid tunnel secret"}}'
+            exit 1
+        fi
+        echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}'
+        echo '{{"message":"Generated Connector ID: {ID}"}}'
+        echo '{{"message":"Starting metrics server on 127.0.0.1:{port}/metrics"}}'
+        while test ! -f "$0.done"; do /bin/sleep 0.1; done
+    "#
+    ));
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    s.elapsed.store(1, Ordering::Relaxed);
+    s.event("starting");
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        assert!(socket.read(&mut [0; 512]).unwrap() > 0);
+        let body = json!({"status":200,"connectorId":ID,"readyConnections":1});
+        write!(socket, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").unwrap();
+        sent.send(()).unwrap();
+    });
+    received.recv_timeout(Duration::from_secs(5)).unwrap();
+    s.event("connected");
+    fs::write(s._dir.path().join("cloudflared/amd64.done"), "").unwrap();
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":ID,"state":"retrying","seconds":0,"retryIn":1})
+    );
+    s.action("stop_tunnel").unwrap();
+    s.event("stopped");
+    s.elapsed.store(100, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+}
+
+#[test]
+fn quit_cancels_pending_retry() {
+    let s = Session::new("read -r secret; exit 1");
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    s.call("quit", json!({})).unwrap();
+    s.event("stopped");
+    s.elapsed.store(3600, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+    assert_eq!(s.action("start_tunnel"), Err(json!("exiting")));
+}
+
+#[test]
+fn registration_before_first_probe_supersedes_rejection_without_claiming_readiness() {
+    let s = Session::new(
+        r#"
+        read -r secret
+        echo '{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}' >&2
+        echo '{"message":"Registered tunnel connection","connIndex":0}' >&2
+        exit 1
+        "#,
+    );
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":ID,"state":"retrying","seconds":0,"retryIn":1})
+    );
+    s.action("stop_tunnel").unwrap();
+}
+
+#[test]
 fn repeated_global_controls_preserve_active_tunnels_and_skip_stopped_ones() {
     let s = Session::new("exec /bin/sleep 30");
     add_second(&s);
@@ -414,7 +545,10 @@ fn failed_start_is_visible_alongside_the_other_managed_tunnel() {
     let s = Session::new(&format!(
         r#"
         read -r secret
-        test "$secret" = '{}' && exit 1
+        if test "$secret" = '{}'; then
+            echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}' >&2
+            exit 1
+        fi
         exec /bin/sleep 30
     "#,
         token()
@@ -429,7 +563,7 @@ fn failed_start_is_visible_alongside_the_other_managed_tunnel() {
         Ok(json!({
             "connected":0,"errors":1,
             "tunnels":[
-                {"id":ID,"name":"Synthetic","state":"error"},
+                {"id":ID,"name":"Synthetic","state":"rejected"},
                 {"id":OTHER,"name":"Second","state":"starting"}
             ]
         }))
@@ -463,4 +597,108 @@ fn rejected_global_starts_report_each_failed_id_to_the_menu() {
         rx.recv_timeout(Duration::from_secs(2)).unwrap(),
         json!([ID, OTHER])
     );
+}
+
+#[test]
+fn stop_all_cancels_waiting_without_hiding_a_rejected_token() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        if test "$secret" = '{}'; then
+            echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}' >&2
+        fi
+        exit 1
+        "#,
+        token()
+    ));
+    add_second(&s);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    s.call("start_tunnel", json!({"id":OTHER})).unwrap();
+    for state in ["starting", "retrying"] {
+        let event = s.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(event["id"], OTHER);
+        assert_eq!(event["state"], state);
+    }
+    let overview = |second: &str| {
+        assert_eq!(
+            s.call("quick_status", json!({})),
+            Ok(json!({
+                "connected":0,"errors":1,
+                "tunnels":[
+                    {"id":ID,"name":"Synthetic","state":"rejected"},
+                    {"id":OTHER,"name":"Second","state":second}
+                ]
+            }))
+        );
+    };
+    overview("retrying");
+    assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    overview("stopped");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    s.elapsed.store(3600, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+}
+
+#[test]
+fn retry_yields_to_another_session_that_started_during_backoff() {
+    let s = Session::new("read -r secret; exit 1");
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    let other = start_elsewhere(&s);
+    s.elapsed.store(1, Ordering::Relaxed);
+    s.event("stopped");
+    assert_eq!(
+        s.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "external"
+    );
+    assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    assert_eq!(s.action("start_tunnel"), Err(json!("external")));
+    other.action("stop_tunnel").unwrap();
+    other.event("stopped");
+}
+
+fn start_elsewhere(s: &Session) -> Session {
+    let other = Session::open(
+        "read -r secret; echo ready; exec /bin/sleep 30",
+        Some(s._dir.path()),
+    );
+    other.keys.0.lock().unwrap().insert(ID.into(), token());
+    let (tx, logs) = mpsc::channel();
+    other.window.listen_any("tunnel-log", move |_| {
+        let _ = tx.send(());
+    });
+    other.action("start_tunnel").unwrap();
+    other.event("starting");
+    logs.recv_timeout(Duration::from_secs(10)).unwrap();
+    other
+}
+
+#[test]
+fn menu_shows_external_ownership_until_the_rejected_tunnel_is_free_again() {
+    let s = Session::new(
+        r#"read -r secret
+        echo '{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}' >&2
+        exit 1"#,
+    );
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    let other = start_elsewhere(&s);
+    let menu = || s.call("quick_status", json!({})).unwrap();
+    assert_eq!(menu()["tunnels"][0]["state"], "external");
+    assert_eq!(menu()["errors"], 0);
+    assert_eq!(s.call("start_all", json!({})), Ok(json!([])));
+    other.action("stop_tunnel").unwrap();
+    other.event("stopped");
+    assert_eq!(menu()["tunnels"][0]["state"], "rejected");
+    assert_eq!(s.action("start_tunnel"), Err(json!("rejected")));
 }

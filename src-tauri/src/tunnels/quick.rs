@@ -59,7 +59,7 @@ pub(crate) fn quick_status(store: State<'_, Store>) -> Result<Overview, &'static
         .into_iter()
         .map(|t| Row {
             state: match processes.status(t.id.clone()).state {
-                "stopped" | "error" if external.contains(&t.id) => "external",
+                "stopped" | "error" | "rejected" if external.contains(&t.id) => "external",
                 state => state,
             },
             id: t.id,
@@ -68,7 +68,10 @@ pub(crate) fn quick_status(store: State<'_, Store>) -> Result<Overview, &'static
         .collect();
     Ok(Overview {
         connected: tunnels.iter().filter(|t| t.state == "connected").count(),
-        errors: tunnels.iter().filter(|t| t.state == "error").count(),
+        errors: tunnels
+            .iter()
+            .filter(|t| matches!(t.state, "error" | "rejected"))
+            .count(),
         tunnels,
     })
 }
