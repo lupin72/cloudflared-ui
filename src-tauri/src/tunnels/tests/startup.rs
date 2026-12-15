@@ -70,6 +70,9 @@ fn launch_restores_only_selected_tunnels_and_reopening_respects_stop() {
                 start_tunnel,
                 stop_tunnel,
                 tunnel_status,
+                crate::tunnels::quick::quick_status,
+                crate::tunnels::quick::start_all,
+                crate::tunnels::quick::stop_all,
                 crate::open_window
             ])
             .build(mock_context(noop_assets()))
@@ -88,6 +91,13 @@ fn launch_restores_only_selected_tunnels_and_reopening_respects_stop() {
         assert_eq!(states()[0]["state"], "starting");
         assert_eq!(states()[1]["state"], "stopped");
         assert_eq!(
+            call("quick_status", json!({})),
+            json!({"connected":0,"errors":0,"tunnels":[
+                {"id":ID,"name":"A","state":"starting"},
+                {"id":other,"name":"B","state":"stopped"}
+            ]})
+        );
+        assert_eq!(
             events.recv_timeout(Duration::from_secs(2)).unwrap(),
             json!({"id":ID,"state":"starting","seconds":0})
         );
@@ -96,6 +106,16 @@ fn launch_restores_only_selected_tunnels_and_reopening_respects_stop() {
         assert_eq!(states()[0]["state"], "stopped");
         call("start_tunnel", json!({"id":other}));
         assert_eq!(states()[1]["state"], "starting");
-        call("stop_tunnel", json!({"id":other}));
+        assert_eq!(call("start_all", json!({})), json!([]));
+        assert_eq!(states()[0]["state"], "starting");
+        assert_eq!(call("stop_all", json!({})), json!([]));
+        call("open_window", json!({}));
+        assert_eq!(
+            states(),
+            json!([
+                {"id":ID,"state":"stopped","seconds":0},
+                {"id":other,"state":"stopped","seconds":0}
+            ])
+        );
     }
 }
