@@ -167,8 +167,8 @@ impl Registration {
 
     pub(super) fn publish(&mut self, pid: u32) -> Result<(), ()> {
         let stamp = identity(&metadata(pid).ok_or(())?);
-        self.0.rewind().map_err(|_| ())?;
         self.0.set_len(0).map_err(|_| ())?;
+        self.0.rewind().map_err(|_| ())?;
         serde_json::to_writer(&self.0, &stamp).map_err(|_| ())?;
         self.0.flush().map_err(|_| ())
     }

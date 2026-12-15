@@ -100,7 +100,7 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
     };
     if let Some(registration) = running {
         // A denied deletion may leave the Keychain locked. Reuse the preflight read.
-        super::controls::launch(app, &mut processes, id, registration, Some(old));
+        super::controls::recover(app, &mut processes, id, registration, old);
     }
     Err(error)
 }

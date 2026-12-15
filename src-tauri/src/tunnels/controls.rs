@@ -3,9 +3,9 @@ pub(crate) mod logs;
 mod readiness;
 mod retry;
 use super::{list_tunnels, parse_token, Store};
-use crate::cloudflared::Bundle;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::path::PathBuf;
 use std::{
     collections::HashMap,
     io::Write,
@@ -20,6 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
+    switching: bool,
     pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
     exiting: bool,
     entries: HashMap<String, Entry>,
@@ -30,11 +31,12 @@ pub(super) struct Processes {
 impl Default for Processes {
     fn default() -> Self {
         Self {
+            switching: false,
             pids: Box::new(Vec::new),
             exiting: false,
             entries: HashMap::new(),
-            rejected: HashMap::new(),
             generation: 0,
+            rejected: HashMap::new(),
             now: Box::new(Instant::now),
         }
     }
@@ -44,11 +46,13 @@ struct Entry {
     since: Option<Instant>,
     generation: u64,
     child: Option<Managed>,
+    // Keep ownership across process replacement, including a failed trial.
     registration: Option<external::Registration>,
     state: &'static str,
 }
 
 struct Managed {
+    version: String,
     child: Child,
     _home: tempfile::TempDir,
 }
@@ -95,6 +99,9 @@ impl Processes {
         store: &Store,
         id: &str,
     ) -> Result<Option<external::Registration>, &'static str> {
+        if self.switching {
+            return Err("busy");
+        }
         if self
             .entries
             .get(id)
@@ -159,7 +166,9 @@ pub(crate) fn start_tunnel<R: Runtime>(
     if !list_tunnels(store.clone())?.iter().any(|t| t.id == id) {
         return Err("storage");
     }
-
+    if processes.switching {
+        return Err("busy");
+    }
     if processes.exiting {
         return Err("exiting");
     }
@@ -179,6 +188,9 @@ pub(crate) fn start_tunnel<R: Runtime>(
             return Err("rejected");
         }
         processes = store.processes.lock().unwrap();
+        if processes.switching {
+            return Err("busy");
+        }
         if processes.exiting {
             return Err("exiting");
         }
@@ -189,7 +201,7 @@ pub(crate) fn start_tunnel<R: Runtime>(
         }
         processes.rejected.remove(&id);
     }
-    launch(app, &mut processes, id, registration, None);
+    launch(app, &mut processes, id, registration, None, None);
     Ok(())
 }
 
@@ -209,17 +221,29 @@ pub(super) fn restart_if_running<R: Runtime>(
         .is_some_and(|entry| entry.state != "error")
     {
         if let Some(registration) = processes.detach(&app, &id).or(reservation) {
-            launch(app, processes, id, registration, None);
+            launch(app, processes, id, registration, None, None);
         }
     }
 }
 
-pub(super) fn launch<R: Runtime>(
+type Executable = (PathBuf, String);
+pub(super) fn recover<R: Runtime>(
     app: AppHandle<R>,
     processes: &mut Processes,
     id: String,
     registration: external::Registration,
-    recovery_token: Option<Vec<u8>>,
+    token: Vec<u8>,
+) {
+    launch(app, processes, id, registration, None, Some(token));
+}
+
+fn launch<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+    registration: external::Registration,
+    mut trial: Option<switching::Trial>,
+    mut recovery_token: Option<Vec<u8>>,
 ) {
     processes.generation += 1;
     let generation = processes.generation;
@@ -237,9 +261,12 @@ pub(super) fn launch<R: Runtime>(
     processes.notify(&app, &id);
     thread::spawn(move || {
         let store = app.state::<Store>();
-        let mut recovery_token = recovery_token;
         loop {
-            let prepared = prepare(&store, &app.state::<Bundle>(), &id, recovery_token.take());
+            let prepared = match &trial {
+                Some(t) => Ok(t.executable.clone()),
+                None => crate::updates::install::verified(&app).map_err(|_| ()),
+            }
+            .and_then(|executable| prepare(&store, executable, &id, recovery_token.take()));
             let mut processes = store.processes.lock().unwrap();
             let Some(entry) = processes
                 .entries
@@ -248,9 +275,11 @@ pub(super) fn launch<R: Runtime>(
             else {
                 return;
             };
-            let Ok((mut cmd, home, token)) = prepared else {
-                entry.registration.take();
+            let Ok((mut cmd, home, token, version)) = prepared else {
                 entry.state = "error";
+                if trial.is_none() {
+                    entry.registration.take();
+                }
                 processes.notify(&app, &id);
                 return;
             };
@@ -258,6 +287,7 @@ pub(super) fn launch<R: Runtime>(
             let (tx, rx) = mpsc::channel();
             let result: Result<_, ()> = (|| {
                 let mut managed = Managed {
+                    version,
                     child: cmd.spawn().map_err(|_| ())?,
                     _home: home,
                 };
@@ -266,7 +296,7 @@ pub(super) fn launch<R: Runtime>(
                 entry
                     .registration
                     .as_mut()
-                    .unwrap()
+                    .ok_or(())?
                     .publish(managed.child.id())?;
                 let mut stdin = managed.child.stdin.take().unwrap();
                 thread::Builder::new()
@@ -320,6 +350,11 @@ pub(super) fn launch<R: Runtime>(
                 if !matches!(entry.child.as_mut().unwrap().child.try_wait(), Ok(None)) {
                     break;
                 }
+                if written && target.complete() {
+                    if let Some(t) = trial.take() {
+                        let _ = t.started.send(());
+                    }
+                }
                 if let Some(ready) = probe {
                     if ready == Some(true) {
                         endpoint.lock().unwrap().rejected = false;
@@ -354,7 +389,6 @@ pub(super) fn launch<R: Runtime>(
                     return;
                 };
                 entry.child.take();
-                entry.registration.take();
             }
             for reader in readers {
                 let _ = reader.join();
@@ -368,6 +402,7 @@ pub(super) fn launch<R: Runtime>(
                 else {
                     return;
                 };
+                entry.registration.take();
                 entry.state = "rejected";
                 entry.since = None;
                 processes.rejected.insert(id.clone(), fingerprint);
@@ -383,11 +418,10 @@ pub(super) fn launch<R: Runtime>(
 
 fn prepare(
     store: &Store,
-    bundle: &Bundle,
+    (path, version): Executable,
     id: &str,
     recovery_token: Option<Vec<u8>>,
-) -> Result<(Command, tempfile::TempDir, Vec<u8>), ()> {
-    let (path, _) = bundle.verified().map_err(|_| ())?;
+) -> Result<(Command, tempfile::TempDir, Vec<u8>, String), ()> {
     let token = match recovery_token {
         Some(token) => token,
         None => store.credentials.get(id)?,
@@ -418,7 +452,7 @@ fn prepare(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    Ok((cmd, home, token))
+    Ok((cmd, home, token, version))
 }
 
 pub(crate) fn shutdown(app: &AppHandle<impl Runtime>) {
@@ -432,3 +466,4 @@ pub(crate) fn shutdown(app: &AppHandle<impl Runtime>) {
         processes.notify(app, &id);
     }
 }
+pub(crate) mod switching;

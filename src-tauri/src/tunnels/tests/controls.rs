@@ -29,6 +29,24 @@ impl Session {
         data: Option<&std::path::Path>,
         credentials: impl FnOnce(Memory, PathBuf) -> C,
     ) -> Self {
+        Self::configured(script, data, install::fixture, credentials)
+    }
+    fn with_release(
+        script: &str,
+        fixture: impl FnOnce(
+            &std::path::Path,
+        ) -> (crate::updates::Updates, crate::updates::install::Installer),
+    ) -> Self {
+        Self::configured(script, None, fixture, |keys, _| keys)
+    }
+    fn configured<C: Credentials>(
+        script: &str,
+        data: Option<&std::path::Path>,
+        fixture: impl FnOnce(
+            &std::path::Path,
+        ) -> (crate::updates::Updates, crate::updates::install::Installer),
+        credentials: impl FnOnce(Memory, PathBuf) -> C,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
         fs::create_dir_all(&bin).unwrap();
@@ -61,12 +79,15 @@ impl Session {
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
             Box::new(move || base + Duration::from_secs(clock.load(Ordering::Relaxed)));
+        let (updates, installer) = fixture(dir.path());
         let clipboard = dir.path().join("clipboard");
         let app = mock_builder()
             .manage(crate::tunnels::controls::logs::Destinations {
                 downloads: Some(dir.path().into()),
                 clipboard: Box::new(move |data| fs::write(&clipboard, data)),
             })
+            .manage(updates)
+            .manage(installer)
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
@@ -78,6 +99,10 @@ impl Session {
                 crate::tunnels::controls::logs::log_history,
                 crate::tunnels::controls::logs::clear_logs,
                 crate::tunnels::controls::logs::share_logs,
+                crate::updates::check_cloudflared_update,
+                crate::cloudflared::cloudflared_version,
+                crate::updates::install::change_cloudflared,
+                crate::updates::install::cloudflared_plan,
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
@@ -282,6 +307,7 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
 }
 
 mod changes;
+mod install;
 mod logs;
 #[test]
 fn unknown_external_is_read_only_and_does_not_block_start() {

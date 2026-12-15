@@ -119,6 +119,7 @@ fn main() {
         check("document.querySelector('#tunnel-name').value === 'Home' && document.querySelector('#tunnel-token').value === '' && !document.querySelector('#tunnel-token').required");
         window.eval("document.querySelector('#tunnel-name').value = 'Office'; document.querySelector('#tunnels form').requestSubmit()").unwrap();
         check("document.querySelector('#tunnels li').textContent.includes('Office') && document.querySelector('#tunnel-token').required");
+        check("document.querySelector('#log-tunnel option[value=\"01234567-89ab-4cde-8123-456789abcdef\"]')?.textContent.startsWith('Office · ')");
         window.eval("document.documentElement.lang = 'it'; document.querySelector('#tunnels li .remove').click()").unwrap();
         check("document.querySelector('#tunnels dialog[open]')?.textContent.includes('Rimuovi dal Mac')");
         window

@@ -25,6 +25,7 @@
       confirm: "Rimuovi dal Mac", removed: "Tunnel rimosso dal Mac.",
       warning: "Il tunnel verrà fermato e i dati locali e il token saranno eliminati. Il tunnel resterà su Cloudflare.",
       externalTitle: "Processi esterni (sola lettura)", unidentified: "Tunnel non identificato",
+      busy: "Aggiornamento in corso. Riprova tra poco.",
       external: "Tunnel già avviato da un’altra sessione.",
       login: "Avvio al login non attivo. Verifica Cloudflared UI in Impostazioni di Sistema → Generali → Elementi login.",
       automatic: "Avvio automatico", startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
@@ -45,6 +46,7 @@
       confirm: "Remove from Mac", removed: "Tunnel removed from this Mac.",
       warning: "This stops the tunnel and deletes its local settings and token. The tunnel stays on Cloudflare.",
       externalTitle: "External processes (read-only)", unidentified: "Unidentified tunnel",
+      busy: "Update in progress. Try again shortly.",
       external: "Tunnel already started by another session.",
       login: "Launch at login is off. Check Cloudflared UI in System Settings → General → Login Items.",
       automatic: "Auto-start", startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
@@ -275,6 +277,7 @@
         editing.name = tunnel.name;
         const row = rows.get(tunnel.id);
         row.name = row.title.data = tunnel.name;
+        window.dispatchEvent(new CustomEvent("tunnel-listed", { detail: tunnel }));
         refresh();
       } else {
         appendTunnel(tunnel);

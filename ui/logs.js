@@ -166,7 +166,11 @@
   copy.onclick = () => run("copy");
   save.onclick = () => run("export");
 
-  window.addEventListener("tunnel-listed", ({ detail }) => register(detail.id, detail.name));
+  window.addEventListener("tunnel-listed", ({ detail }) => {
+    const previous = names.get(detail.id);
+    register(detail.id, detail.name);
+    if (previous && previous !== detail.name) render(false);
+  });
   window.addEventListener("language-changed", render);
   tunnel.addEventListener("change", reset);
   level.addEventListener("change", reset);
