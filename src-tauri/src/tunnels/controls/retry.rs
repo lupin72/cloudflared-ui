@@ -11,6 +11,12 @@ pub(super) struct Retry {
 }
 
 impl Retry {
+    pub(super) fn resume(&mut self, now: Instant) {
+        if let Some(deadline) = &mut self.deadline {
+            *deadline = now;
+        }
+    }
+
     pub fn remaining(&self, now: Instant) -> Option<u64> {
         self.deadline
             .map(|at| at.saturating_duration_since(now).as_secs_f64().ceil() as u64)
@@ -37,7 +43,7 @@ pub(super) fn wait(
             else {
                 return false;
             };
-
+            entry.outage.disconnect(now);
             let retry = &mut entry.retry;
             match retry.deadline {
                 None => {
@@ -59,6 +65,7 @@ pub(super) fn wait(
                     // Another session may have taken ownership during backoff.
                     let reserved = match Registration::reserve(&store.dir, id) {
                         Ok(registration) => {
+                            entry.outage.check(app, id, now);
                             entry.state = "starting";
                             entry.registration = Some(registration);
                             true
@@ -75,7 +82,7 @@ pub(super) fn wait(
                     processes.notify(app, id);
                     return reserved;
                 }
-                _ => {}
+                _ => entry.outage.check(app, id, now),
             }
         }
         thread::sleep(Duration::from_millis(100));

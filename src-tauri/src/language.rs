@@ -21,7 +21,7 @@ pub struct Language {
 }
 
 impl Language {
-    fn resolve(preference: Preference) -> Self {
+    pub(crate) fn resolve(preference: Preference) -> Self {
         let locale = match preference {
             Preference::System => {
                 let preferred = NSLocale::preferredLanguages()
@@ -48,7 +48,6 @@ impl Language {
 }
 
 struct LanguageState {
-    current: Mutex<Language>,
     open: MenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
@@ -68,17 +67,14 @@ pub fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&quit)
         .build()?;
-    app.manage(LanguageState {
-        current: Mutex::new(language),
-        open,
-        quit,
-    });
+    app.manage(Mutex::new(language));
+    app.manage(LanguageState { open, quit });
     Ok(menu)
 }
 
 #[tauri::command]
 pub fn get_language(app: AppHandle) -> Language {
-    *app.state::<LanguageState>().current.lock().unwrap()
+    *app.state::<Mutex<Language>>().lock().unwrap()
 }
 
 #[tauri::command]
@@ -95,7 +91,7 @@ pub fn set_language(app: AppHandle, preference: Preference) -> tauri::Result<Lan
     let (open, quit) = language.labels();
     state.open.set_text(open)?;
     state.quit.set_text(quit)?;
-    *state.current.lock().unwrap() = language;
+    *app.state::<Mutex<Language>>().lock().unwrap() = language;
     app.emit("language-changed", language)?;
     Ok(language)
 }

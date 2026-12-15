@@ -286,6 +286,27 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
         s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
         json!({"id":ID,"state":"connected","seconds":10})
     );
+    use crate::language::{Language, Preference};
+    s._app
+        .manage(std::sync::Mutex::new(Language::resolve(Preference::En)));
+    let alerts = alerts(&s);
+    for start in [400, 800] {
+        s.elapsed.store(start, Ordering::Relaxed);
+        respond(ID, 0);
+        s.event("reconnecting");
+        recovery::signal(s._app.handle(), recovery::Signal::Wake);
+        s.elapsed.store(start + 299, Ordering::Relaxed);
+        respond(ID, 0);
+        assert!(alerts.recv_timeout(Duration::from_millis(150)).is_err());
+        s.elapsed.store(start + 300, Ordering::Relaxed);
+        respond(ID, 0);
+        assert_eq!(
+            alerts.recv_timeout(Duration::from_secs(2)).unwrap(),
+            json!({"id":ID,"body":"Tunnel “Synthetic” has been disconnected for 5 minutes."})
+        );
+        respond(ID, 1);
+        s.event("connected");
+    }
     s.action("stop_tunnel").unwrap();
     s.event("stopped");
 }
@@ -472,6 +493,9 @@ fn edge_rejection_suspends_relaunch_until_credentials_change() {
     s.action("start_tunnel").unwrap();
     s.event("starting");
     s.event("rejected");
+    recovery::signal(s._app.handle(), recovery::Signal::Wake);
+    recovery::signal(s._app.handle(), recovery::Signal::Path(false));
+    recovery::signal(s._app.handle(), recovery::Signal::Path(true));
     s.elapsed.store(3600, Ordering::Relaxed);
     assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
     assert_eq!(s.action("start_tunnel"), Err(json!("rejected")));
@@ -724,7 +748,7 @@ fn retry_yields_to_another_session_that_started_during_backoff() {
         1
     );
     let other = start_elsewhere(&s);
-    s.elapsed.store(1, Ordering::Relaxed);
+    recovery::signal(s._app.handle(), recovery::Signal::Wake);
     s.event("stopped");
     assert_eq!(
         s.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
@@ -771,4 +795,73 @@ fn menu_shows_external_ownership_until_the_rejected_tunnel_is_free_again() {
     other.event("stopped");
     assert_eq!(menu()["tunnels"][0]["state"], "rejected");
     assert_eq!(s.action("start_tunnel"), Err(json!("rejected")));
+}
+
+#[test]
+fn network_return_and_wake_resume_only_pending_retries() {
+    let s = Session::new("read -r secret; exit 1");
+    let app = s._app.handle();
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    let retry = || {
+        assert_eq!(
+            s.events.recv_timeout(Duration::from_secs(5)).unwrap()["state"],
+            "retrying"
+        )
+    };
+    retry();
+    recovery::signal(app, recovery::Signal::Path(true));
+    recovery::signal(app, recovery::Signal::Path(false));
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+    recovery::signal(app, recovery::Signal::Path(true));
+    s.event("starting");
+    retry();
+    recovery::signal(app, recovery::Signal::Path(true));
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+    recovery::signal(app, recovery::Signal::Wake);
+    s.event("starting");
+    retry();
+    s.action("stop_tunnel").unwrap();
+    s.event("stopped");
+    recovery::signal(app, recovery::Signal::Wake);
+    recovery::signal(app, recovery::Signal::Path(false));
+    recovery::signal(app, recovery::Signal::Path(true));
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+}
+
+fn alerts(s: &Session) -> mpsc::Receiver<Value> {
+    let (tx, rx) = mpsc::channel();
+    s._app.listen("tunnel-disconnected", move |event| {
+        let _ = tx.send(serde_json::from_str(event.payload()).unwrap());
+    });
+    rx
+}
+
+#[test]
+fn one_alert_after_five_minutes_across_retries() {
+    let s = Session::new("read -r secret; exit 1");
+    use crate::language::{Language, Preference};
+    s._app
+        .manage(std::sync::Mutex::new(Language::resolve(Preference::It)));
+    let alerts = alerts(&s);
+    s.action("start_tunnel").unwrap();
+    for seconds in [299, 900] {
+        s.event("starting");
+        assert_eq!(
+            s.events.recv_timeout(Duration::from_secs(8)).unwrap()["state"],
+            "retrying"
+        );
+        assert!(alerts.try_recv().is_err());
+        if seconds == 900 {
+            s.elapsed.store(300, Ordering::Relaxed);
+            assert_eq!(
+                alerts.recv_timeout(Duration::from_secs(3)).unwrap(),
+                json!({"id":ID,"body":"Il tunnel “Synthetic” è disconnesso da 5 minuti."})
+            );
+        }
+        s.elapsed.store(seconds, Ordering::Relaxed);
+    }
+    s.event("starting");
+    s.action("stop_tunnel").unwrap();
+    assert!(alerts.recv_timeout(Duration::from_millis(250)).is_err());
 }

@@ -292,6 +292,7 @@ fn removing_a_rejected_tunnel_forgets_the_rejection() {
 #[test]
 fn removing_during_backoff_cancels_the_old_session_even_after_readding() {
     let s = Session::new("cat >/dev/null; exit 1");
+    let alerts = alerts(&s);
     s.action("start_tunnel").unwrap();
     s.event("starting");
     assert_eq!(
@@ -302,8 +303,13 @@ fn removing_during_backoff_cancels_the_old_session_even_after_readding() {
     s.event("stopped");
     s.call("add_tunnel", json!({"name":"Again","token":rotated()}))
         .unwrap();
-    s.elapsed.store(60, Ordering::Relaxed);
+    let app = s._app.handle();
+    recovery::signal(app, recovery::Signal::Path(false));
+    s.elapsed.store(600, Ordering::Relaxed);
+    recovery::signal(app, recovery::Signal::Wake);
+    recovery::signal(app, recovery::Signal::Path(true));
     assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
+    assert!(matches!(alerts.try_recv(), Err(mpsc::TryRecvError::Empty)));
     assert_eq!(
         s.call("tunnel_status", json!({})).unwrap()[0]["state"],
         "stopped"

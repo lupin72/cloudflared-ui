@@ -1,6 +1,7 @@
 pub(crate) mod external;
 pub(crate) mod logs;
 mod readiness;
+pub(crate) mod recovery;
 mod retry;
 use super::{list_tunnels, parse_token, Store};
 use serde::Serialize;
@@ -22,6 +23,7 @@ pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
     switching: bool,
     pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
+    online: Option<bool>,
     exiting: bool,
     entries: HashMap<String, Entry>,
     rejected: HashMap<String, [u8; 32]>,
@@ -33,6 +35,7 @@ impl Default for Processes {
         Self {
             switching: false,
             pids: Box::new(Vec::new),
+            online: None,
             exiting: false,
             entries: HashMap::new(),
             generation: 0,
@@ -42,6 +45,7 @@ impl Default for Processes {
     }
 }
 struct Entry {
+    outage: recovery::Outage,
     retry: retry::Retry,
     since: Option<Instant>,
     generation: u64,
@@ -247,9 +251,17 @@ fn launch<R: Runtime>(
 ) {
     processes.generation += 1;
     let generation = processes.generation;
+    let now = (processes.now)();
+    // A version switch replaces the child, but only /ready can end an outage.
+    let mut outage = trial
+        .as_ref()
+        .and_then(|_| processes.entries.get(&id))
+        .map_or(recovery::Outage::Connected, |previous| previous.outage);
+    outage.disconnect(now);
     processes.entries.insert(
         id.clone(),
         Entry {
+            outage,
             retry: Default::default(),
             generation,
             since: None,
@@ -355,10 +367,14 @@ fn launch<R: Runtime>(
                         let _ = t.started.send(());
                     }
                 }
+                let previous = entry.state;
                 if let Some(ready) = probe {
                     if ready == Some(true) {
                         endpoint.lock().unwrap().rejected = false;
                         entry.retry = Default::default();
+                        entry.outage = recovery::Outage::Connected;
+                    } else if ready == Some(false) {
+                        entry.outage.disconnect(now);
                     }
                     let state = match ready {
                         Some(true) => "connected",
@@ -374,8 +390,11 @@ fn launch<R: Runtime>(
                             None => {}
                         }
                         entry.state = state;
-                        processes.notify(&app, &id);
                     }
+                }
+                entry.outage.check(&app, &id, now);
+                if entry.state != previous {
+                    processes.notify(&app, &id);
                 }
             }
             // Reap before waiting for the final registration message on either pipe.

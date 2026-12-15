@@ -36,6 +36,14 @@ Con **Modifica** puoi cambiare il nome e mantenere il token lasciando vuoto il c
 
 **Rimuovi dal Mac** interrompe il processo gestito, annulla i tentativi e cancella la configurazione e la credenziale locale. La risorsa su Cloudflare rimane disponibile. La cronologia segue le impostazioni dei log. Se il tunnel è attivo in un’altra sessione, fermalo da quella sessione prima di modificarlo o rimuoverlo.
 
+### Riconnessione e notifiche
+
+Al risveglio del Mac o al ritorno della rete, l’app anticipa i tentativi in attesa. Se il processo è ancora attivo, l’app continua a verificarne la connessione e lascia che sia cloudflared a riconnettersi. I tunnel fermati volontariamente e quelli con token rifiutato restano fermi.
+
+Dopo cinque minuti consecutivi senza connessione, l’app invia un solo avviso per tunnel nella lingua selezionata. Il conteggio parte anche al primo avvio se il tunnel non riesce a connettersi. Una connessione confermata azzera il conteggio. **Ferma** annulla l’avviso in attesa.
+
+Per ricevere gli avvisi, apri la versione `.app` e autorizza le notifiche alla prima richiesta. Puoi cambiare il permesso in **Impostazioni di Sistema → Notifiche → Cloudflared UI**. L’eseguibile avviato con `cargo run` non invia notifiche di sistema.
+
 ### Processi esterni
 
 La finestra mostra in sola lettura i processi `cloudflared` visibili a macOS. Il PID identifica il processo locale. La sua presenza da sola non conferma una connessione a Cloudflare. L’app non legge gli argomenti o l’ambiente dei processi esterni e non richiede privilegi aggiuntivi.
