@@ -107,6 +107,10 @@ pub(crate) fn stop_tunnel<R: Runtime>(
     id: String,
 ) -> Result<(), &'static str> {
     let mut processes = store.processes.lock().unwrap();
+    // A rejected session has already exited. Stopping cannot clear its credential error.
+    if processes.rejected.contains_key(&id) {
+        return Err("stopped");
+    }
     processes.entries.remove(&id).ok_or("stopped")?;
     processes.notify(&app, &id);
     Ok(())

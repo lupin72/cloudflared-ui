@@ -440,3 +440,48 @@ fn rejected_global_starts_report_each_failed_id_to_the_menu() {
         json!([ID, OTHER])
     );
 }
+
+#[test]
+fn stop_all_cancels_waiting_without_hiding_a_rejected_token() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        if test "$secret" = '{}'; then
+            echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}' >&2
+        fi
+        exit 1
+        "#,
+        token()
+    ));
+    add_second(&s);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    s.call("start_tunnel", json!({"id":OTHER})).unwrap();
+    for state in ["starting", "retrying"] {
+        let event = s.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(event["id"], OTHER);
+        assert_eq!(event["state"], state);
+    }
+    let overview = |second: &str| {
+        assert_eq!(
+            s.call("quick_status", json!({})),
+            Ok(json!({
+                "connected":0,"errors":1,
+                "tunnels":[
+                    {"id":ID,"name":"Synthetic","state":"rejected"},
+                    {"id":OTHER,"name":"Second","state":second}
+                ]
+            }))
+        );
+    };
+    overview("retrying");
+    assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    overview("stopped");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    s.elapsed.store(3600, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
+}
