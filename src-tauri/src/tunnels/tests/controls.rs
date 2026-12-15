@@ -158,6 +158,10 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
             assert!(Instant::now() < deadline, "no readiness request");
             std::thread::sleep(Duration::from_millis(10));
         };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
         let mut request = [0; 512];
         let n = socket.read(&mut request).unwrap();
         assert!(request[..n].starts_with(b"GET /ready HTTP/1."));
@@ -247,13 +251,10 @@ fn unknown_external_is_read_only_and_does_not_block_start() {
 #[test]
 fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cloudflared");
-    fs::copy("/bin/sleep", &path).unwrap();
     let pid_file = dir.path().join("pid");
     let owner = Session::new(&format!(
-        "read -r secret\necho $$ > '{}'\nexec '{}' 30",
-        pid_file.display(),
-        path.display()
+        "read -r secret\necho $$ > '{}'\nexec /bin/sleep 120",
+        pid_file.display()
     ));
     let other = Session::open("exit 1", Some(owner._dir.path()));
     owner.action("start_tunnel").unwrap();
