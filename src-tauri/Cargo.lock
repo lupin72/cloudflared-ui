@@ -303,6 +303,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "objc2-foundation",
+ "regex",
  "security-framework",
  "serde",
  "serde_json",

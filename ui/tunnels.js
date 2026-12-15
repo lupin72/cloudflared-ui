@@ -125,6 +125,7 @@
     row.append(identity, label, button);
     const item = { label, button, state: "stopped", seconds: 0 };
     rows.set(tunnel.id, item);
+    window.dispatchEvent(new CustomEvent("tunnel-listed", { detail: tunnel }));
     render(item);
     section.querySelector("ul").append(row);
   }

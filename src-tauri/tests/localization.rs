@@ -109,6 +109,30 @@ fn main() {
                 &window,
                 "document.querySelector('#last-check')?.textContent.includes('Ultimo controllo')",
             );
+            expect(
+                &window,
+                "document.querySelector('#logs h2')?.textContent === 'Log in tempo reale'",
+            );
+            for (id, level, text) in [
+                ("a", "error", "First error"),
+                ("b", "warning", "Untranslated <em>warning</em>"),
+                ("b", "error", "Second error"),
+            ] {
+                handle
+                    .emit(
+                        "tunnel-log",
+                        serde_json::json!({"id":id, "stream":"stderr", "level":level, "text":text}),
+                    )
+                    .unwrap();
+            }
+            expect(
+                &window,
+                "document.querySelectorAll('#logs li').length === 3",
+            );
+            window.eval("document.querySelector('#log-tunnel').value = 'b'; document.querySelector('#log-tunnel').dispatchEvent(new Event('change'))").unwrap();
+            expect(&window, "document.querySelectorAll('#logs li').length === 2 && !document.querySelector('#logs').textContent.includes('First error')");
+            window.eval("document.querySelector('#log-level').value = 'warning'; document.querySelector('#log-level').dispatchEvent(new Event('change'))").unwrap();
+            expect(&window, "document.querySelectorAll('#logs li').length === 1 && document.querySelector('#logs li').textContent.includes('Avviso')");
             while checks.try_recv().is_ok() {}
             window
                 .eval("document.querySelector('#check-update').click()")
@@ -154,6 +178,7 @@ fn main() {
             );
             expect_language(&window, next, expected);
             if step == "0" {
+                expect(&window, "document.querySelector('#logs h2').textContent === 'Live logs' && document.querySelector('#logs li').textContent.includes('Warning') && document.querySelector('#logs code').textContent === 'Untranslated <em>warning</em>'");
                 expect(&window, "document.querySelector('#update-result').textContent.includes('network') && document.querySelector('#check-update').textContent === 'Check for updates'");
                 handle
                     .emit(

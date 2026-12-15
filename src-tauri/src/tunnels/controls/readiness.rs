@@ -1,3 +1,4 @@
+use super::logs::Output;
 use serde::Deserialize;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -16,10 +17,20 @@ pub(super) struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn watch(child: &mut Child) -> Result<Arc<Mutex<Self>>, ()> {
+    pub fn watch(child: &mut Child, output: Output) -> Result<Arc<Mutex<Self>>, ()> {
         let endpoint = Arc::new(Mutex::new(Self::default()));
-        drain(child.stdout.take().unwrap(), endpoint.clone())?;
-        drain(child.stderr.take().unwrap(), endpoint.clone())?;
+        drain(
+            child.stdout.take().unwrap(),
+            endpoint.clone(),
+            output.clone(),
+            "stdout",
+        )?;
+        drain(
+            child.stderr.take().unwrap(),
+            endpoint.clone(),
+            output,
+            "stderr",
+        )?;
         Ok(endpoint)
     }
 
@@ -74,8 +85,13 @@ impl Endpoint {
     }
 }
 
-// Never retain or forward raw output. Discard oversized lines in bounded chunks.
-fn drain(pipe: impl Read + Send + 'static, endpoint: Arc<Mutex<Endpoint>>) -> Result<(), ()> {
+// Discard oversized lines in bounded chunks.
+fn drain(
+    pipe: impl Read + Send + 'static,
+    endpoint: Arc<Mutex<Endpoint>>,
+    output: Output,
+    stream: &'static str,
+) -> Result<(), ()> {
     thread::Builder::new()
         .spawn(move || {
             let mut reader = BufReader::new(pipe);
@@ -86,12 +102,15 @@ fn drain(pipe: impl Read + Send + 'static, endpoint: Arc<Mutex<Endpoint>>) -> Re
                 let Ok(1..) = reader.by_ref().take(16384).read_until(b'\n', &mut line) else {
                     break;
                 };
-                if !line.ends_with(b"\n") {
+                if line.len() == 16384 && !line.ends_with(b"\n") {
                     skipping = true;
                     continue;
                 }
                 if std::mem::take(&mut skipping) {
                     continue;
+                }
+                if let Ok(text) = std::str::from_utf8(&line) {
+                    output.publish(stream, text.trim_end_matches(['\r', '\n']));
                 }
                 #[derive(Deserialize)]
                 struct Log {
