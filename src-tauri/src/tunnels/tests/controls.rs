@@ -22,8 +22,19 @@ impl Session {
         let bin = dir.path().join("cloudflared");
         fs::create_dir(&bin).unwrap();
         let path = bin.join("amd64");
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(
+            &path,
+            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then exit 0; fi\n{script}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        // macOS can delay the first execution of a new script. Run the
+        // fixture once before the tunnel event deadlines start.
+        assert!(std::process::Command::new(path)
+            .arg("--version")
+            .status()
+            .unwrap()
+            .success());
         let elapsed = Arc::new(AtomicU64::default());
         let keys = Memory::default();
         let store = Store::new(dir.path().into(), keys.clone());
