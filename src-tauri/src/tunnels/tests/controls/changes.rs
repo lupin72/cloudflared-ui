@@ -1,0 +1,151 @@
+use super::*;
+
+fn rotated() -> String {
+    STANDARD.encode(
+        json!({"a":"abcdef0123456789abcdef0123456789","t":ID,
+        "s":"BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+        .to_string(),
+    )
+}
+
+#[test]
+fn rotation_restarts_a_starting_tunnel_with_the_new_secret() {
+    let (s, respond) = ready_session(&rotated());
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    let command = format!("sudo cloudflared service install {}", rotated());
+    assert_eq!(
+        s.call("edit_tunnel", json!({"id":ID,"name":"New","token":command})),
+        Ok(json!({"id":ID,"name":"New","autoStart":false}))
+    );
+    s.event("stopped");
+    s.event("starting");
+    respond(ID, 1);
+    s.event("connected");
+    s.action("stop_tunnel").unwrap();
+}
+
+struct Fault {
+    keys: Memory,
+    disk: Option<PathBuf>,
+}
+
+impl Fault {
+    fn fail_commit(&self) {
+        let path = self.disk.as_ref().unwrap();
+        fs::rename(path, path.with_extension("offline")).unwrap();
+        fs::create_dir(path).unwrap();
+    }
+}
+
+impl Credentials for Fault {
+    fn get(&self, id: &str) -> Result<Vec<u8>, ()> {
+        self.keys.get(id)
+    }
+    fn add(&self, id: &str, value: &str) -> Result<(), ()> {
+        self.keys.add(id, value)
+    }
+    fn replace(&self, id: &str, value: &[u8]) -> Result<(), ()> {
+        if self.disk.is_none() {
+            return Err(());
+        }
+        self.keys.replace(id, value)?;
+        if value == rotated().as_bytes() {
+            self.fail_commit();
+        }
+        Ok(())
+    }
+    fn remove(&self, id: &str) -> Result<(), ()> {
+        if self.disk.is_none() {
+            return Err(());
+        }
+        self.keys.remove(id)?;
+        self.fail_commit();
+        Ok(())
+    }
+}
+
+#[test]
+fn failed_rotation_keeps_original_name_and_working_token() {
+    let (s, respond) = ready_session(&token());
+    let path = s._dir.path().join("tunnels.json");
+    for disk in [false, true] {
+        let fault = Fault {
+            keys: s.keys.clone(),
+            disk: disk.then(|| path.clone()),
+        };
+        let result = invoke(
+            &s._dir,
+            fault,
+            "edit_tunnel",
+            json!({"id":ID,"name":"New","token":rotated()}),
+        );
+        if disk {
+            fs::remove_dir(&path).unwrap();
+            fs::rename(path.with_extension("offline"), &path).unwrap();
+            assert_eq!(result, Err(json!("storage")));
+        } else {
+            assert_eq!(result, Err(json!("keychain")));
+        }
+        assert_eq!(
+            s.call("list_tunnels", json!({})).unwrap()[0]["name"],
+            "Synthetic"
+        );
+    }
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    respond(ID, 1);
+    s.event("connected");
+    s.action("stop_tunnel").unwrap();
+}
+
+#[test]
+fn remove_stops_a_connected_tunnel_and_frees_the_credential_even_when_stopped() {
+    let (s, respond) = ready_session(&token());
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    respond(ID, 1);
+    s.event("connected");
+    for active in [true, false] {
+        assert_eq!(s.action("remove_tunnel"), Ok(Value::Null));
+        if active {
+            s.event("stopped");
+        }
+        assert_eq!(s.call("tunnel_status", json!({})), Ok(json!([])));
+        assert_eq!(
+            invoke(&s._dir, s.keys.clone(), "list_tunnels", json!({})),
+            Ok(json!([]))
+        );
+        assert_eq!(s.action("start_tunnel"), Err(json!("storage")));
+        s.call("add_tunnel", json!({"name":"Again","token":token()}))
+            .unwrap();
+    }
+}
+
+#[test]
+fn failed_removal_recovers_the_active_tunnel() {
+    for disk in [false, true] {
+        let (s, respond) = ready_session_with_credentials(&token(), |keys, path| Fault {
+            keys,
+            disk: disk.then_some(path),
+        });
+        s.action("start_tunnel").unwrap();
+        s.event("starting");
+        respond(ID, 1);
+        s.event("connected");
+        let result = s.action("remove_tunnel");
+        if disk {
+            let path = s._dir.path().join("tunnels.json");
+            fs::remove_dir(&path).unwrap();
+            fs::rename(path.with_extension("offline"), path).unwrap();
+            assert_eq!(result, Err(json!("storage")));
+        } else {
+            assert_eq!(result, Err(json!("keychain")));
+        }
+        s.event("stopped");
+        s.event("starting");
+        respond(ID, 1);
+        s.event("connected");
+        s.action("stop_tunnel").unwrap();
+    }
+}

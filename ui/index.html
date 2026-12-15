@@ -44,9 +44,18 @@
           </div>
           <div class="actions">
             <span role="status"></span>
+            <button class="cancel" type="button" hidden></button>
             <button type="submit" disabled></button>
           </div>
         </form>
+        <dialog aria-labelledby="remove-title">
+          <strong id="remove-title"></strong>
+          <p></p>
+          <div class="actions">
+            <button class="cancel" type="button" autofocus></button>
+            <button class="confirm" type="button"></button>
+          </div>
+        </dialog>
       </section>
 
       <section id="logs" aria-labelledby="logs-title">
