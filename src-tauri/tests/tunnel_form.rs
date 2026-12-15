@@ -70,9 +70,17 @@ fn main() {
             .unwrap();
         check("document.querySelector('#tunnel-token').type === 'password' && document.querySelector('#tunnels [role=status]').textContent === 'Check the token or command.'");
         check("document.querySelector('#start-now').checked && !document.querySelector('#start-now').disabled && !document.querySelector('#tunnels button[type=button]').disabled");
+        window.eval("window.__TAURI__.core.invoke('login_enabled').then(value => window.loginEnabled = value)").unwrap();
+        check("window.loginEnabled === false");
+        check("document.querySelector('#login-warning:not([hidden])')?.textContent.includes('Login Items')");
+        check("document.querySelector('label[for=auto-start]')?.textContent === 'Auto-start' && !document.querySelector('#auto-start').checked");
         window.eval("document.querySelector('#start-now').click(); document.documentElement.lang = 'it'").unwrap();
         check("document.querySelector('#tunnels [role=status]').textContent === 'Controlla il token o il comando.'");
         check("document.querySelector('label[for=start-now]')?.textContent === 'Avvia subito' && !document.querySelector('#start-now').checked");
+        check("document.querySelector('#login-warning:not([hidden])')?.textContent.includes('Elementi login')");
+        check(
+            "document.querySelector('label[for=auto-start]')?.textContent === 'Avvio automatico'",
+        );
         window.eval("document.documentElement.lang = 'en'").unwrap();
         check("document.querySelector('label[for=start-now]')?.textContent === 'Start now'");
         window.eval("window.__TAURI__.core.invoke('quit')").unwrap();

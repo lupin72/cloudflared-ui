@@ -4,6 +4,7 @@ use std::{path::PathBuf, sync::Mutex};
 use tauri::State;
 
 pub(crate) mod controls;
+pub(crate) mod startup;
 
 trait Credentials: Send + Sync + 'static {
     fn get(&self, id: &str) -> Result<Vec<u8>, ()>;
@@ -73,6 +74,7 @@ pub(crate) fn add_tunnel(
     store: State<'_, Store>,
     name: String,
     token: String,
+    auto_start: Option<bool>,
 ) -> Result<Tunnel, &'static str> {
     if name.trim().is_empty() {
         return Err("invalidName");
@@ -81,7 +83,7 @@ pub(crate) fn add_tunnel(
     let tunnel = Tunnel {
         id,
         name,
-        auto_start: false,
+        auto_start: auto_start.unwrap_or(false),
     };
 
     let _guard = store.writer.lock().map_err(|_| "storage")?;
