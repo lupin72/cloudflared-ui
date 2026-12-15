@@ -188,10 +188,16 @@ fn launch<R: Runtime>(
     processes.generation += 1;
     let generation = processes.generation;
     let now = (processes.now)();
+    // A version switch replaces the child, but only /ready can end an outage.
+    let mut outage = trial
+        .as_ref()
+        .and_then(|_| processes.entries.get(&id))
+        .map_or(recovery::Outage::Connected, |previous| previous.outage);
+    outage.disconnect(now);
     processes.entries.insert(
         id.clone(),
         Entry {
-            outage: recovery::Outage::Since(now),
+            outage,
             retry: Default::default(),
             generation,
             since: None,
@@ -297,6 +303,7 @@ fn launch<R: Runtime>(
                         let _ = t.started.send(());
                     }
                 }
+                let previous = entry.state;
                 if let Some(ready) = probe {
                     if ready == Some(true) {
                         endpoint.lock().unwrap().rejected = false;
@@ -319,15 +326,12 @@ fn launch<R: Runtime>(
                             None => {}
                         }
                         entry.state = state;
-                        processes.notify(&app, &id);
                     }
                 }
-                processes
-                    .entries
-                    .get_mut(&id)
-                    .unwrap()
-                    .outage
-                    .check(&app, &id, now);
+                entry.outage.check(&app, &id, now);
+                if entry.state != previous {
+                    processes.notify(&app, &id);
+                }
             }
             // Reap before waiting for the final registration message on either pipe.
             {

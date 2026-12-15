@@ -409,3 +409,24 @@ fn pending_retry_uses_the_version_selected_at_its_deadline() {
         s.event("stopped");
     }
 }
+
+#[test]
+fn replacing_a_disconnected_process_preserves_the_outage() {
+    use crate::language::{Language, Preference};
+    let s = Session::new(HEALTHY);
+    s._app
+        .manage(std::sync::Mutex::new(Language::resolve(Preference::En)));
+    let alerts = alerts(&s);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.elapsed.store(299, Ordering::Relaxed);
+    change(&s, true, &[ID]).unwrap();
+    s.event("starting");
+    assert!(alerts.try_recv().is_err());
+    s.elapsed.store(300, Ordering::Relaxed);
+    assert_eq!(
+        alerts.recv_timeout(Duration::from_secs(3)).unwrap()["id"],
+        ID
+    );
+    s.action("stop_tunnel").unwrap();
+}

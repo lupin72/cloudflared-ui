@@ -21,6 +21,7 @@ pub(crate) fn signal(app: &AppHandle<impl Runtime>, signal: Signal) {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Outage {
     Connected,
     Since(Instant),

@@ -30,6 +30,14 @@ Inserisci il nome e il token di un tunnel già configurato oppure incolla il com
 
 Usa **Avvia** e **Ferma** nella riga del tunnel. **Connesso** e la durata si basano sulla conferma di almeno una connessione a Cloudflare da parte del processo avviato dall’app. La raggiungibilità del servizio di origine va verificata separatamente. **In verifica** indica una risposta incerta. **In riconnessione** indica che tutte le connessioni confermate sono cadute. Chiudendo la finestra i tunnel rimangono attivi. **Esci** arresta i processi gestiti dall’app.
 
+### Riconnessione e notifiche
+
+Al risveglio del Mac o al ritorno della rete, l’app anticipa i tentativi in attesa. Se il processo è ancora attivo, l’app continua a verificarne la connessione e lascia che sia cloudflared a riconnettersi. I tunnel fermati volontariamente e quelli con token rifiutato restano fermi.
+
+Dopo cinque minuti consecutivi senza connessione, l’app invia un solo avviso per tunnel nella lingua selezionata. Il conteggio parte anche al primo avvio se il tunnel non riesce a connettersi. Una connessione confermata azzera il conteggio. **Ferma** annulla l’avviso in attesa.
+
+Per ricevere gli avvisi, apri la versione `.app` e autorizza le notifiche alla prima richiesta. Puoi cambiare il permesso in **Impostazioni di Sistema → Notifiche → Cloudflared UI**. L’eseguibile avviato con `cargo run` non invia notifiche di sistema.
+
 ### Processi esterni
 
 La finestra mostra in sola lettura i processi `cloudflared` visibili a macOS. Il PID identifica il processo locale. La sua presenza da sola non conferma una connessione a Cloudflare. L’app non legge gli argomenti o l’ambiente dei processi esterni e non richiede privilegi aggiuntivi.
