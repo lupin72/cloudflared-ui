@@ -9,6 +9,7 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
+    "macOS": { "signingIdentity": "-" },
     "resources": ["cloudflared/"]
   },
   "app": {

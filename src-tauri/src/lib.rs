@@ -1,11 +1,12 @@
 mod cloudflared;
 mod language;
+mod login;
 mod tunnels;
 mod updates;
 use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
 
 #[tauri::command]
-fn open_window(app: AppHandle) -> tauri::Result<()> {
+fn open_window<R: tauri::Runtime>(app: AppHandle<R>) -> tauri::Result<()> {
     let window = app
         .get_webview_window("main")
         .ok_or(tauri::Error::WindowNotFound)?;
@@ -16,15 +17,18 @@ fn open_window(app: AppHandle) -> tauri::Result<()> {
 }
 
 pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(updates::github)
+    builder_with_releases(updates::github, login::register)
 }
 
 // Native WebView tests run with an offline release source by default.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(|| None)
+    builder_with_releases(|| None, || login::Login(|| false))
 }
 
-fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri::Wry> {
+fn builder_with_releases(
+    fetch: fn() -> Option<Vec<u8>>,
+    register_login: fn() -> login::Login,
+) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("managed-tunnels")
@@ -44,6 +48,8 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
             ));
+            app.manage(register_login());
+            tunnels::startup::restore(app.handle());
             updates::start(app.handle(), fetch)?;
             let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
@@ -76,11 +82,13 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
         .invoke_handler(tauri::generate_handler![
             open_window,
             quit,
+            login::login_enabled,
             language::get_language,
             language::set_language,
             cloudflared::cloudflared_version,
             updates::check_cloudflared_update,
             tunnels::add_tunnel,
+            tunnels::startup::set_auto_start,
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,
             tunnels::controls::stop_tunnel,
