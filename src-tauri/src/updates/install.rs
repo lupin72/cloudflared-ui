@@ -27,6 +27,19 @@ pub(super) struct Build {
     pub(super) version: String,
     digest: Option<String>,
 }
+
+impl Build {
+    fn validate(&self) -> Result<()> {
+        match &self.digest {
+            None if self.version == VERSION.trim() => Ok(()),
+            Some(hash) if version(&self.version).is_some() && artifact::valid_digest(hash) => {
+                Ok(())
+            }
+            _ => Err("integrity"),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Selection {
     pub(super) active: Build,
@@ -46,7 +59,12 @@ impl Installer {
 
     pub(super) fn selection(&self) -> Result<Selection> {
         match fs::read(self.dir.join("active.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "storage"),
+            Ok(bytes) => {
+                let selection: Selection = serde_json::from_slice(&bytes).map_err(|_| "storage")?;
+                // The active version is also used in the update cache filename.
+                selection.active.validate()?;
+                Ok(selection)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Selection {
                 active: Build {
                     version: VERSION.trim().into(),

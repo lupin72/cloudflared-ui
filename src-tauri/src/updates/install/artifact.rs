@@ -134,12 +134,10 @@ impl Installer {
     }
 
     pub(super) fn resolve(&self, bundle: &Bundle, build: &Build) -> Result<(PathBuf, String)> {
+        build.validate()?;
         let Some(digest) = &build.digest else {
             return bundle.verified();
         };
-        if !valid_digest(digest) {
-            return Err("integrity");
-        }
         let path = self.dir.join(digest);
         if path.is_symlink()
             || !path.is_file()
@@ -153,7 +151,7 @@ impl Installer {
     }
 }
 
-fn valid_digest(digest: &str) -> bool {
+pub(super) fn valid_digest(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

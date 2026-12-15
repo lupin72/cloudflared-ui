@@ -253,3 +253,53 @@ fn rejects_unsigned_native_and_wrong_architecture_executables() {
         );
     }
 }
+
+#[test]
+fn rollback_cannot_announce_a_different_version_for_the_bundle() {
+    let s = Session::with_release(HEALTHY, |dir| {
+        let versions = dir.join("versions-amd64");
+        fs::create_dir(&versions).unwrap();
+        fs::write(
+            versions.join("active.json"),
+            json!({
+                "active": {"version":"2026.12.0","digest":null},
+                "previous": {"version":"2026.11.0","digest":null}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fixture(dir)
+    });
+    let (tx, rx) = mpsc::channel();
+    s._app.listen("cloudflared-changed", move |_| {
+        let _ = tx.send(());
+    });
+    let rollback = json!({"target":"2026.11.0","rollback":true,"confirmed":true,"interrupt":[]});
+    assert_eq!(
+        s.call("change_cloudflared", rollback),
+        Err(json!("integrity"))
+    );
+    assert!(rx.try_recv().is_err());
+    assert_eq!(
+        s.call("cloudflared_version", json!({})),
+        Ok(json!("2026.12.0"))
+    );
+}
+
+#[test]
+fn update_check_rejects_an_invalid_local_version_before_using_the_cache() {
+    let s = Session::with_release(HEALTHY, |dir| {
+        let versions = dir.join("versions-amd64");
+        fs::create_dir(&versions).unwrap();
+        fs::write(
+            versions.join("active.json"),
+            json!({"active":{"version":"invalid","digest":"a".repeat(64)}}).to_string(),
+        )
+        .unwrap();
+        fixture(dir)
+    });
+    assert_eq!(
+        s.call("check_cloudflared_update", json!({"manual":false})),
+        Err(json!("integrity"))
+    );
+}

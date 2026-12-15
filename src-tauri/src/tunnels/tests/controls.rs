@@ -216,5 +216,5 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
     shutdown(&app);
 }
 
-mod logs;
 mod install;
+mod logs;
