@@ -59,11 +59,22 @@ fn main() {
             .unwrap();
         check("document.querySelector('#tunnel-token').type === 'text' && document.querySelector('#tunnels button').textContent === 'Hide'");
         window
-            .eval("document.querySelector('#tunnels form').requestSubmit()")
+            .eval(
+                r#"
+          document.querySelector('#start-now').checked = true;
+          document.querySelector('#tunnels form').requestSubmit();
+          document.querySelector('#start-now').click();
+          document.querySelector('#tunnels button[type=button]').click();
+        "#,
+            )
             .unwrap();
         check("document.querySelector('#tunnel-token').type === 'password' && document.querySelector('#tunnels [role=status]').textContent === 'Check the token or command.'");
-        window.eval("document.documentElement.lang = 'it'").unwrap();
+        check("document.querySelector('#start-now').checked && !document.querySelector('#start-now').disabled && !document.querySelector('#tunnels button[type=button]').disabled");
+        window.eval("document.querySelector('#start-now').click(); document.documentElement.lang = 'it'").unwrap();
         check("document.querySelector('#tunnels [role=status]').textContent === 'Controlla il token o il comando.'");
+        check("document.querySelector('label[for=start-now]')?.textContent === 'Avvia subito' && !document.querySelector('#start-now').checked");
+        window.eval("document.documentElement.lang = 'en'").unwrap();
+        check("document.querySelector('label[for=start-now]')?.textContent === 'Start now'");
         window.eval("window.__TAURI__.core.invoke('quit')").unwrap();
     });
     assert_eq!(app.run_return(|_, _| {}), 0);

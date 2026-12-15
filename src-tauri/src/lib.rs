@@ -26,6 +26,18 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
 
 fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("managed-tunnels")
+                .on_event(|app, event| {
+                    if matches!(
+                        event,
+                        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+                    ) {
+                        tunnels::controls::shutdown(app);
+                    }
+                })
+                .build(),
+        )
         .setup(move |app| {
             app.manage(tunnels::Store::local(app.path().app_data_dir()?));
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -69,12 +81,16 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
             cloudflared::cloudflared_version,
             updates::check_cloudflared_update,
             tunnels::add_tunnel,
+            tunnels::controls::tunnel_status,
+            tunnels::controls::start_tunnel,
+            tunnels::controls::stop_tunnel,
             tunnels::list_tunnels
         ])
 }
 
 #[tauri::command]
 fn quit(app: AppHandle) {
+    tunnels::controls::shutdown(&app);
     if let Err(error) = app.emit("session", "exiting") {
         eprintln!("Evento di uscita non inviato: {error}");
     }
