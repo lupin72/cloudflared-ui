@@ -1,4 +1,4 @@
-mod logs;
+pub(crate) mod logs;
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
 use crate::cloudflared::Bundle;

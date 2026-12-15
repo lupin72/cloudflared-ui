@@ -17,23 +17,38 @@ struct Session {
 
 impl Session {
     fn new(script: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let s = Self::open(tempfile::tempdir().unwrap(), script);
+        s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
+            .unwrap();
+        s
+    }
+    fn open(dir: tempfile::TempDir, script: &str) -> Self {
         let bin = dir.path().join("cloudflared");
-        fs::create_dir(&bin).unwrap();
+        fs::create_dir_all(&bin).unwrap();
         let path = bin.join("amd64");
         fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         let elapsed = Arc::new(AtomicU64::default());
-        let store = Store::new(dir.path().into(), Memory::default());
+        let mut store = Store::new(dir.path().into(), Memory::default());
+        let clock = elapsed.clone();
+        store.log_time = Box::new(move || 1_800_000_000 + clock.load(Ordering::Relaxed));
         let clock = elapsed.clone();
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
             Box::new(move || base + Duration::from_secs(clock.load(Ordering::Relaxed)));
+        let clipboard = dir.path().join("clipboard");
         let app = mock_builder()
+            .manage(crate::tunnels::controls::logs::Destinations {
+                downloads: Some(dir.path().into()),
+                clipboard: Box::new(move |data| fs::write(&clipboard, data)),
+            })
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
                 add_tunnel,
+                crate::tunnels::controls::logs::log_history,
+                crate::tunnels::controls::logs::clear_logs,
+                crate::tunnels::controls::logs::share_logs,
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
@@ -48,16 +63,13 @@ impl Session {
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        let s = Self {
+        Self {
             elapsed,
             window,
             events,
             _app: app,
             _dir: dir,
-        };
-        s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
-            .unwrap();
-        s
+        }
     }
     fn call(&self, cmd: &str, body: Value) -> Result<Value, Value> {
         get_ipc_response(
