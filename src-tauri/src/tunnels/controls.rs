@@ -1,3 +1,4 @@
+pub(crate) mod external;
 mod logs;
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
@@ -18,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
     switching: bool,
+    pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
     exiting: bool,
     entries: HashMap<String, Entry>,
     generation: u64,
@@ -27,6 +29,7 @@ impl Default for Processes {
     fn default() -> Self {
         Self {
             switching: false,
+            pids: Box::new(Vec::new),
             exiting: false,
             entries: HashMap::new(),
             generation: 0,
@@ -38,6 +41,8 @@ struct Entry {
     since: Option<Instant>,
     generation: u64,
     child: Option<Managed>,
+    // Keep ownership across process replacement, including a failed trial.
+    registration: Option<external::Registration>,
     state: &'static str,
 }
 
@@ -62,6 +67,15 @@ pub(crate) struct Status {
 }
 
 impl Processes {
+    fn failed(&mut self, id: &str) {
+        let entry = self.entries.get_mut(id).unwrap();
+        entry.child.take();
+        if !self.switching {
+            entry.registration.take();
+        }
+        entry.state = "error";
+    }
+
     pub(super) fn status(&self, id: String) -> Status {
         let state = self.entries.get(&id).map_or("stopped", |e| e.state);
         let seconds = self
@@ -122,7 +136,8 @@ pub(crate) fn start_tunnel<R: Runtime>(
     if processes.switching {
         return Err("busy");
     }
-    launch(app, &mut processes, id, None);
+    let registration = external::Registration::reserve(&store.dir, &id)?;
+    launch(app, &mut processes, id, registration, None);
     Ok(())
 }
 
@@ -131,6 +146,7 @@ fn launch<R: Runtime>(
     app: AppHandle<R>,
     processes: &mut Processes,
     id: String,
+    registration: external::Registration,
     mut trial: Option<switching::Trial>,
 ) {
     processes.generation += 1;
@@ -141,6 +157,7 @@ fn launch<R: Runtime>(
             generation,
             since: None,
             child: None,
+            registration: Some(registration),
             state: "starting",
         },
     );
@@ -169,6 +186,11 @@ fn launch<R: Runtime>(
             };
             let output = logs::Output::new(app.clone(), id.clone(), &token)?;
             let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
+            entry
+                .registration
+                .as_mut()
+                .ok_or(())?
+                .publish(managed.child.id())?;
             let mut stdin = managed.child.stdin.take().unwrap();
             thread::Builder::new()
                 .spawn(move || {
@@ -178,7 +200,7 @@ fn launch<R: Runtime>(
             Ok((managed, endpoint))
         });
         let Ok((managed, endpoint)) = result else {
-            entry.state = "error";
+            processes.failed(&id);
             processes.notify(&app, &id);
             return;
         };
@@ -215,8 +237,7 @@ fn launch<R: Runtime>(
                     }
                     _ => {
                         entry.since = None;
-                        entry.child.take();
-                        entry.state = "error";
+                        processes.failed(&id);
                         processes.notify(&app, &id);
                         return;
                     }
@@ -224,8 +245,7 @@ fn launch<R: Runtime>(
             }
             if !matches!(entry.child.as_mut().unwrap().child.try_wait(), Ok(None)) {
                 entry.since = None;
-                entry.child.take();
-                entry.state = "error";
+                processes.failed(&id);
                 processes.notify(&app, &id);
                 return;
             }

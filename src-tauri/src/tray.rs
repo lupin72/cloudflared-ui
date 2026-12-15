@@ -130,6 +130,16 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
             let mut can_start = false;
             let mut can_stop = false;
             for row in status.tunnels {
+                let name = row.name.replace(char::is_control, " ").replace('&', "&&");
+                if row.state == "external" {
+                    let state = text("Esterno (sola lettura)", "External (read-only)");
+                    item(
+                        &format!("external:{}", row.id),
+                        &format!("{name} · {state}"),
+                        false,
+                    )?;
+                    continue;
+                }
                 let state = match row.state {
                     "stopped" => text("Fermo", "Stopped"),
                     "starting" => text("In avvio", "Starting"),
@@ -151,7 +161,6 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
                 } else {
                     ""
                 };
-                let name = row.name.replace(char::is_control, " ").replace('&', "&&");
                 item(
                     &format!("{action}:{}", row.id),
                     &format!("{warning}{verb} {name} · {state}"),
@@ -179,7 +188,9 @@ pub fn control(app: &AppHandle, id: &str) {
                 "stop" => controls::stop_tunnel(app.clone(), app.state(), id.into()),
                 _ => return,
             };
-            if !matches!(result, Ok(()) | Err("busy" | "stopped")) {
+            if result == Err("external") {
+                let _ = app.emit("tunnels-changed", ());
+            } else if !matches!(result, Ok(()) | Err("busy" | "stopped")) {
                 let _ = app.emit("tunnel-control-result", [id]);
             }
             return;

@@ -135,17 +135,20 @@ fn restarts_only_confirmed_processes_and_can_restore_offline() {
     let s = Session::new(HEALTHY);
     s.action("start_tunnel").unwrap();
     s.event("starting");
+    let other = Session::open(HEALTHY, Some(s._dir.path()));
     let (tx, changes) = mpsc::channel();
     s._app.listen("cloudflared-changed", move |event| {
         tx.send(event.payload().to_owned()).unwrap();
     });
     change(&s, true, &[ID]).unwrap();
     assert_eq!(changes.try_recv().unwrap(), r#""2027.1.0""#);
+    assert_eq!(other.action("start_tunnel"), Err(json!("external")));
     assert_eq!(plan(&s)["previous"], "2026.12.0");
     assert_eq!(plan(&s)["running"][0]["version"], "2027.1.0");
     let rollback = json!({"target":"2026.12.0","rollback":true,"confirmed":true,"interrupt":[ID]});
     s.call("change_cloudflared", rollback).unwrap();
     assert_eq!(changes.try_recv().unwrap(), r#""2026.12.0""#);
+    assert_eq!(other.action("start_tunnel"), Err(json!("external")));
     assert_eq!(plan(&s)["running"][0]["version"], "2026.12.0");
     assert_eq!(
         s.call("cloudflared_version", json!({})),

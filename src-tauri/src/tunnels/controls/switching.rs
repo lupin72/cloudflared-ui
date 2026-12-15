@@ -1,6 +1,13 @@
 use super::*;
 
 impl Processes {
+    fn finish_switch(&mut self) {
+        self.switching = false;
+        for entry in self.entries.values_mut().filter(|e| e.state == "error") {
+            entry.registration.take();
+        }
+    }
+
     fn affected(&self) -> impl Iterator<Item = &String> {
         self.entries
             .iter()
@@ -92,15 +99,15 @@ pub(crate) fn activate<R: Runtime>(
             let (guard, recovered) = wait(&store, &recovery);
             processes = guard;
             if !recovered {
-                processes.switching = false;
+                processes.finish_switch();
                 return Err("recovery");
             }
         } else {
-            processes.switching = false;
+            processes.finish_switch();
             return Err("recovery");
         }
     }
-    processes.switching = false;
+    processes.finish_switch();
     result
 }
 
@@ -126,10 +133,18 @@ fn start(
     ids.into_iter()
         .map(|id| {
             let (started, rx) = mpsc::channel();
+            let registration = processes
+                .entries
+                .get_mut(&id)
+                .unwrap()
+                .registration
+                .take()
+                .expect("active tunnel owns its registration");
             launch(
                 app.clone(),
                 processes,
                 id.clone(),
+                registration,
                 Some(Trial {
                     executable: executable.clone(),
                     started,

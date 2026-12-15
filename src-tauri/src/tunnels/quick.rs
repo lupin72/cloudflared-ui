@@ -1,5 +1,5 @@
 use super::{
-    controls::{start_tunnel, stop_tunnel},
+    controls::{external::live_ids, start_tunnel, stop_tunnel},
     list_tunnels, Store,
 };
 use tauri::{AppHandle, Emitter, Runtime, State};
@@ -12,7 +12,7 @@ pub(crate) fn start_all<R: Runtime>(
     let mut failed = Vec::new();
     for tunnel in list_tunnels(store.clone())? {
         match start_tunnel(app.clone(), store.clone(), tunnel.id.clone()) {
-            Ok(()) | Err("busy") => {}
+            Ok(()) | Err("busy" | "external") => {}
             Err(_) => failed.push(tunnel.id),
         }
     }
@@ -53,11 +53,15 @@ pub(crate) struct Row {
 #[tauri::command]
 pub(crate) fn quick_status(store: State<'_, Store>) -> Result<Overview, &'static str> {
     let saved = list_tunnels(store.clone())?;
+    let external = live_ids(&store, &saved);
     let processes = store.processes.lock().unwrap();
     let tunnels: Vec<_> = saved
         .into_iter()
         .map(|t| Row {
-            state: processes.status(t.id.clone()).state,
+            state: match processes.status(t.id.clone()).state {
+                "stopped" | "error" if external.contains(&t.id) => "external",
+                state => state,
+            },
             id: t.id,
             name: t.name,
         })
