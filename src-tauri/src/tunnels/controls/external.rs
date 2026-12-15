@@ -1,6 +1,8 @@
 use super::{list_tunnels, Store};
+use crate::tunnels::Tunnel;
 use serde::Serialize;
 use std::{
+    collections::{HashMap, HashSet},
     fs::{File, OpenOptions},
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
@@ -18,13 +20,7 @@ pub(crate) struct External {
 pub(crate) fn external_processes(store: State<'_, Store>) -> Vec<External> {
     let saved = list_tunnels(store.clone()).unwrap_or_default();
     let processes = store.processes.lock().unwrap();
-    let known: Vec<_> = saved
-        .into_iter()
-        .filter_map(|t| {
-            let stamp = read_stamp(&store.dir, &t.id)?;
-            Some((stamp, t.id))
-        })
-        .collect();
+    let known = registrations(&store.dir, &saved);
     (processes.pids)()
         .into_iter()
         .filter(|&pid| {
@@ -36,12 +32,45 @@ pub(crate) fn external_processes(store: State<'_, Store>) -> Vec<External> {
         .filter_map(|pid| {
             let info = metadata(pid)?;
             let name = info.pbi_name.map(|c| c as u8);
-            let mut ids = known.iter().filter(|(stamp, _)| *stamp == identity(&info));
-            let id = ids
-                .next()
-                .map(|(_, id)| id.clone())
-                .filter(|_| ids.next().is_none());
+            let id = known
+                .get(&identity(&info))
+                .copied()
+                .flatten()
+                .map(str::to_owned);
             (name.starts_with(b"cloudflared\0") || id.is_some()).then_some(External { pid, id })
+        })
+        .collect()
+}
+
+// Two records for one process make the association ambiguous.
+fn registrations<'a>(dir: &Path, saved: &'a [Tunnel]) -> HashMap<Identity, Option<&'a str>> {
+    let mut known = HashMap::new();
+    for tunnel in saved {
+        if let Some(stamp) = read_stamp(dir, &tunnel.id) {
+            known
+                .entry(stamp)
+                .and_modify(|id| *id = None)
+                .or_insert(Some(tunnel.id.as_str()));
+        }
+    }
+    known
+}
+
+// The tray only needs registered tunnels. Avoid enumerating every macOS process.
+pub(crate) fn live_ids(store: &Store, saved: &[Tunnel]) -> HashSet<String> {
+    let processes = store.processes.lock().unwrap();
+    registrations(&store.dir, saved)
+        .into_iter()
+        .filter_map(|(stamp, id)| {
+            let id = id?;
+            if processes
+                .entries
+                .get(id)
+                .is_some_and(|entry| entry.child.is_some())
+            {
+                return None;
+            }
+            (identity(&metadata(stamp.0)?) == stamp).then(|| id.to_owned())
         })
         .collect()
 }
@@ -142,4 +171,28 @@ impl Registration {
         serde_json::to_writer(&self.0, &stamp).map_err(|_| ())?;
         self.0.flush().map_err(|_| ())
     }
+}
+
+// Other sessions cannot send us Tauri events. Invalidate the menu only when
+// the set of externally managed tunnels changes, even with the window hidden.
+pub(crate) fn watch<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    use tauri::{Emitter, Manager};
+    let snapshot =
+        |store: State<'_, Store>| list_tunnels(store.clone()).map(|saved| live_ids(&store, &saved));
+    let mut previous = snapshot(app.state()).unwrap_or_default();
+    std::thread::spawn(move || {
+        let store = app.state::<Store>();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if store.processes.lock().unwrap().exiting {
+                return;
+            }
+            if let Ok(current) = snapshot(store.clone()) {
+                if current != previous {
+                    previous = current;
+                    let _ = app.emit("tunnels-changed", ());
+                }
+            }
+        }
+    });
 }

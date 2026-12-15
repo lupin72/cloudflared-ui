@@ -258,7 +258,16 @@ fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
         "read -r secret\necho $$ > '{}'\nexec /bin/sleep 120",
         pid_file.display()
     ));
-    let other = Session::open("exit 1", Some(owner._dir.path()));
+    let other = Session::open(
+        "read -r secret\necho ready\nexec /bin/sleep 120",
+        Some(owner._dir.path()),
+    );
+    add_second(&other);
+    let (tx, changes) = mpsc::channel();
+    other.window.listen_any("tunnels-changed", move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+    external::watch(other._app.handle().clone());
     owner.action("start_tunnel").unwrap();
     owner.event("starting");
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -280,17 +289,65 @@ fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(10));
     }
+    assert_eq!(
+        changes.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "null"
+    );
     assert_eq!(list(&owner), json!([]));
     assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "external"
+    );
     assert_eq!(other.action("start_tunnel"), Err(json!("external")));
+    let (tx, results) = mpsc::channel();
+    other
+        .window
+        .listen_any("tunnel-control-result", move |event| {
+            tx.send(event.payload().to_owned()).unwrap();
+        });
+    let (tx, logs) = mpsc::channel();
+    other.window.listen_any("tunnel-log", move |event| {
+        tx.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    assert_eq!(other.call("start_all", json!({})), Ok(json!([])));
+    assert_eq!(results.recv_timeout(Duration::from_secs(5)).unwrap(), "[]");
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
     assert_eq!(other.action("stop_tunnel"), Err(json!("stopped")));
     assert_eq!(other.call("stop_all", json!({})), Ok(json!([])));
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
     assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    other.call("start_all", json!({})).unwrap();
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
     other.call("quit", json!({})).unwrap();
+    for state in ["starting", "stopped"] {
+        assert_eq!(
+            other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({"id":OTHER,"state":state,"seconds":0})
+        );
+    }
     assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
     owner.action("stop_tunnel").unwrap();
     owner.event("stopped");
     assert_eq!(list(&other), json!([]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "stopped"
+    );
 }
 
 #[test]

@@ -68,6 +68,7 @@ fn builder_with_releases(
                     id => tray::control(app, id),
                 })
                 .build(app)?;
+            tunnels::controls::external::watch(app.handle().clone());
             tray::install(app.handle(), menu)?;
             Ok(())
         })
