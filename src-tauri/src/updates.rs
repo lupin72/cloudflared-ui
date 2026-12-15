@@ -1,3 +1,4 @@
+pub(crate) mod install;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
@@ -8,8 +9,8 @@ const WEEK: u64 = 7 * 24 * 60 * 60;
 mod tests;
 
 pub(crate) struct Updates {
-    last: Mutex<Option<Check>>,
-    file: PathBuf,
+    last: Mutex<Option<(String, Check)>>,
+    dir: PathBuf,
     cpu: &'static str,
     installed: &'static str,
     now: Box<dyn Fn() -> u64 + Send + Sync>,
@@ -17,20 +18,16 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    fn new(
+    pub(crate) fn new(
         dir: PathBuf,
         cpu: &'static str,
         installed: &'static str,
         now: impl Fn() -> u64 + Send + Sync + 'static,
         fetch: impl Fn() -> Option<Vec<u8>> + Send + Sync + 'static,
     ) -> Self {
-        let file = dir.join(format!("update-{cpu}-{installed}.json"));
-        let last = fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Self {
-            last: Mutex::new(last),
-            file,
+            last: Mutex::new(None),
+            dir,
             cpu,
             installed,
             now: Box::new(now),
@@ -45,11 +42,15 @@ struct Release {
     draft: bool,
     prerelease: bool,
     assets: Vec<Asset>,
+    #[serde(default)]
+    body: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Asset {
     name: String,
+    size: Option<u64>,
+    digest: Option<String>,
     browser_download_url: String,
 }
 
@@ -83,12 +84,15 @@ fn version(tag: &str) -> Option<[u32; 3]> {
 }
 
 impl Updates {
-    fn evaluate(&self, bytes: &[u8]) -> Option<Outcome> {
+    fn release(&self, bytes: &[u8]) -> Option<(String, Asset, Option<String>)> {
         let release: Release = serde_json::from_slice(bytes).ok()?;
         let tag = release.tag_name;
-        let latest = version(&tag)?;
+        version(&tag)?;
         let name = format!("cloudflared-darwin-{}.tgz", self.cpu);
-        let mut matches = release.assets.iter().filter(|asset| asset.name == name);
+        let mut matches = release
+            .assets
+            .into_iter()
+            .filter(|asset| asset.name == name);
         let asset = matches.next()?;
         if release.draft
             || release.prerelease
@@ -100,7 +104,12 @@ impl Updates {
         {
             return None;
         }
-        Some(if latest > version(self.installed)? {
+        Some((tag, asset, release.body))
+    }
+
+    fn evaluate(&self, bytes: &[u8], installed: &str) -> Option<Outcome> {
+        let (tag, _, _) = self.release(bytes)?;
+        Some(if version(&tag)? > version(installed)? {
             Outcome::Available { latest: tag }
         } else {
             Outcome::Current
@@ -114,7 +123,20 @@ impl Updates {
     ) -> Result<Check, &'static str> {
         let mut last = self.last.lock().map_err(|_| "failed")?;
         let now = (self.now)();
-        if let Some(check) = last.as_ref() {
+        let installed = match app.try_state::<install::Installer>() {
+            Some(installer) => installer.selection()?.active.version,
+            None => self.installed.into(),
+        };
+        let file = self
+            .dir
+            .join(format!("update-{}-{installed}.json", self.cpu));
+        if last.as_ref().map(|(tag, _)| tag) != Some(&installed) {
+            *last = fs::read(&file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .map(|check| (installed.clone(), check));
+        }
+        if let Some((_, check)) = last.as_ref() {
             if !manual
                 && now
                     .checked_sub(check.checked_at)
@@ -125,18 +147,20 @@ impl Updates {
         }
         let outcome = match (self.fetch)() {
             None => Outcome::Network,
-            Some(bytes) => self.evaluate(&bytes).unwrap_or(Outcome::Incompatible),
+            Some(bytes) => self
+                .evaluate(&bytes, &installed)
+                .unwrap_or(Outcome::Incompatible),
         };
         let check = Check {
             checked_at: now,
             outcome,
         };
-        *last = Some(check.clone());
-        let dir = self.file.parent().ok_or("storage")?;
+        *last = Some((installed, check.clone()));
+        let dir = file.parent().ok_or("storage")?;
         fs::create_dir_all(dir).map_err(|_| "storage")?;
         let temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| "storage")?;
         serde_json::to_writer(&temp, &check).map_err(|_| "storage")?;
-        temp.persist(&self.file).map_err(|_| "storage")?;
+        temp.persist(&file).map_err(|_| "storage")?;
         let _ = app.emit("cloudflared-update", &check);
         Ok(check)
     }
@@ -178,6 +202,7 @@ pub(crate) fn github() -> Option<Vec<u8>> {
 pub(crate) fn start(app: &tauri::AppHandle, fetch: fn() -> Option<Vec<u8>>) -> tauri::Result<()> {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     let cpu = crate::cloudflared::cpu(std::env::consts::ARCH).unwrap_or("unsupported");
+    app.manage(install::Installer::native(app.path().app_data_dir()?, cpu));
     app.manage(Updates::new(
         app.path().app_data_dir()?,
         cpu,

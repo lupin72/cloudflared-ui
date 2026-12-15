@@ -1,7 +1,7 @@
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
-use crate::cloudflared::Bundle;
 use serde::Serialize;
+use std::path::PathBuf;
 use std::{
     collections::HashMap,
     io::Write,
@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
+    switching: bool,
     exiting: bool,
     entries: HashMap<String, Entry>,
     generation: u64,
@@ -24,6 +25,7 @@ pub(super) struct Processes {
 impl Default for Processes {
     fn default() -> Self {
         Self {
+            switching: false,
             exiting: false,
             entries: HashMap::new(),
             generation: 0,
@@ -39,6 +41,7 @@ struct Entry {
 }
 
 struct Managed {
+    version: String,
     child: Child,
     _home: tempfile::TempDir,
 }
@@ -115,6 +118,20 @@ pub(crate) fn start_tunnel<R: Runtime>(
     {
         return Err("busy");
     }
+    if processes.switching {
+        return Err("busy");
+    }
+    launch(app, &mut processes, id, None);
+    Ok(())
+}
+
+type Executable = (PathBuf, String);
+fn launch<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+    mut trial: Option<switching::Trial>,
+) {
     processes.generation += 1;
     let generation = processes.generation;
     processes.entries.insert(
@@ -129,7 +146,11 @@ pub(crate) fn start_tunnel<R: Runtime>(
     processes.notify(&app, &id);
     thread::spawn(move || {
         let store = app.state::<Store>();
-        let prepared = prepare(&store, &app.state::<Bundle>(), &id);
+        let prepared = match &trial {
+            Some(t) => Ok(t.executable.clone()),
+            None => crate::updates::install::verified(&app).map_err(|_| ()),
+        }
+        .and_then(|executable| prepare(&store, executable, &id));
         let mut processes = store.processes.lock().unwrap();
         let Some(entry) = processes
             .entries
@@ -139,8 +160,9 @@ pub(crate) fn start_tunnel<R: Runtime>(
             return;
         };
         let (tx, rx) = mpsc::channel();
-        let result = prepared.and_then(|(mut cmd, home, token)| {
+        let result = prepared.and_then(|(mut cmd, home, token, version)| {
             let mut managed = Managed {
+                version,
                 child: cmd.spawn().map_err(|_| ())?,
                 _home: home,
             };
@@ -205,6 +227,11 @@ pub(crate) fn start_tunnel<R: Runtime>(
                 processes.notify(&app, &id);
                 return;
             }
+            if written && target.complete() {
+                if let Some(t) = trial.take() {
+                    let _ = t.started.send(());
+                }
+            }
             if let Some(ready) = probe {
                 let state = match ready {
                     Some(true) => "connected",
@@ -225,15 +252,13 @@ pub(crate) fn start_tunnel<R: Runtime>(
             }
         }
     });
-    Ok(())
 }
 
 fn prepare(
     store: &Store,
-    bundle: &Bundle,
+    (path, version): Executable,
     id: &str,
-) -> Result<(Command, tempfile::TempDir, Vec<u8>), ()> {
-    let (path, _) = bundle.verified().map_err(|_| ())?;
+) -> Result<(Command, tempfile::TempDir, Vec<u8>, String), ()> {
     let token = store.credentials.get(id)?;
     let raw = std::str::from_utf8(&token).map_err(|_| ())?;
     if !parse_token(raw).is_some_and(|(value, key)| key == id && raw == value) {
@@ -261,7 +286,7 @@ fn prepare(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    Ok((cmd, home, token))
+    Ok((cmd, home, token, version))
 }
 
 pub(crate) fn shutdown(app: &AppHandle<impl Runtime>) {
@@ -275,3 +300,4 @@ pub(crate) fn shutdown(app: &AppHandle<impl Runtime>) {
         processes.notify(app, &id);
     }
 }
+pub(crate) mod switching;

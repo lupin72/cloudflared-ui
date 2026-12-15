@@ -90,3 +90,19 @@ main {
 #update-result:is([data-status="network"], [data-status="failed"], [data-status="storage"]) {
   color: var(--error);
 }
+
+#install-result:empty { display: none; }
+#install-result { flex-basis: 100%; }
+#confirm-update {
+  max-width: min(390px, 80vw);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+#confirm-update::backdrop { background: #0005; }
+#confirm-update h3 { margin: 0; }
+#confirm-update button { margin-top: 12px; }
+#apply-update { font-weight: 600; }
