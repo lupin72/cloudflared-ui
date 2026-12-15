@@ -1,3 +1,4 @@
+import { showRelease } from "./install.js";
 const messages = {
   it: {
     checking: "Ricerca aggiornamenti…",
@@ -29,6 +30,7 @@ let check = { status: "checking" };
 function render() {
   const locale = document.documentElement.lang;
   const text = messages[locale] ?? messages.en;
+  showRelease(check.status === "available" ? check.latest : null);
   result.dataset.status = check.status;
   result.textContent = check.status === "available"
     ? `${text.available} ${check.latest}`
@@ -56,3 +58,5 @@ window.__TAURI__.event.listen("cloudflared-update", ({ payload }) => {
   check = payload;
   render();
 }).finally(() => refresh(false));
+
+window.__TAURI__.event.listen("cloudflared-changed", () => refresh(false));

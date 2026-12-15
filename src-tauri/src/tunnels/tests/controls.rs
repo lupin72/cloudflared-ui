@@ -17,6 +17,14 @@ struct Session {
 
 impl Session {
     fn new(script: &str) -> Self {
+        Self::with_release(script, install::fixture)
+    }
+    fn with_release(
+        script: &str,
+        fixture: impl FnOnce(
+            &std::path::Path,
+        ) -> (crate::updates::Updates, crate::updates::install::Installer),
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
         fs::create_dir(&bin).unwrap();
@@ -29,11 +37,18 @@ impl Session {
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
             Box::new(move || base + Duration::from_secs(clock.load(Ordering::Relaxed)));
+        let (updates, installer) = fixture(dir.path());
         let app = mock_builder()
+            .manage(updates)
+            .manage(installer)
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
                 add_tunnel,
+                crate::updates::check_cloudflared_update,
+                crate::cloudflared::cloudflared_version,
+                crate::updates::install::change_cloudflared,
+                crate::updates::install::cloudflared_plan,
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
@@ -202,3 +217,4 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
 }
 
 mod logs;
+mod install;

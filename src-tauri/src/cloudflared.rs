@@ -20,13 +20,14 @@ pub(crate) struct Bundle {
 }
 
 #[tauri::command]
-pub(crate) async fn cloudflared_version(
-    bundle: tauri::State<'_, Bundle>,
+pub(crate) async fn cloudflared_version<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
 ) -> Result<String, &'static str> {
-    let bundle = bundle.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || bundle.verified().map(|(_, version)| version))
-        .await
-        .map_err(|_| "failed")?
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::updates::install::verified(&app).map(|(_, version)| version)
+    })
+    .await
+    .map_err(|_| "failed")?
 }
 
 impl Bundle {

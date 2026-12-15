@@ -49,9 +49,13 @@ Per verificare il menu, passa da italiano a inglese e controlla che **Apri Cloud
 
 ### Aggiornamenti di cloudflared
 
-In **Preferenze** trovi la versione inclusa, l’esito e la data dell’ultimo controllo. **Verifica aggiornamenti** interroga subito [l’ultima release ufficiale](https://api.github.com/repos/cloudflare/cloudflared/releases/latest). L’app controlla al primo avvio e poi ogni sette giorni, anche con la finestra chiusa. Se la scadenza passa mentre l’app è chiusa, il controllo avviene al prossimo avvio. Anche un tentativo senza rete viene ricordato e puoi riprovare subito dal pulsante.
+In **Preferenze** trovi la versione attiva, l’esito e la data dell’ultimo controllo. **Verifica aggiornamenti** interroga subito [l’ultima release ufficiale](https://api.github.com/repos/cloudflare/cloudflared/releases/latest). L’app controlla al primo avvio e poi ogni sette giorni, anche con la finestra chiusa. Se la scadenza passa mentre l’app è chiusa, il controllo avviene al prossimo avvio. Anche un tentativo senza rete viene ricordato e puoi riprovare subito dal pulsante.
 
-La verifica usa solo i metadati della release stabile e richiede un archivio ufficiale per la CPU del Mac. Non scarica né installa eseguibili. I test usano risposte simulate e non contattano GitHub.
+Il controllo scarica solo i metadati. Scegli **Installa** per esaminare la versione e i tunnel gestiti da riavviare. **Annulla** lascia tutto invariato. Dopo la conferma, l’app verifica la release stabile, il download GitHub per la CPU del Mac, i due SHA-256, la firma Cloudflare e la versione dichiarata dall’eseguibile. Se nel frattempo è partito un altro tunnel, occorre confermare di nuovo. I tunnel fermati volontariamente restano fermi.
+
+**Ripristina** riattiva la versione precedente senza scaricarla di nuovo. I file aggiornati restano nella directory dati dell’app, separati dal bundle. Durante il cambio, ogni tunnel riavviato ha 30 secondi per annunciare il connettore e le metriche. Se l’avvio fallisce l’app mantiene la selezione precedente e tenta di riavviare i tunnel con quella versione. Lo stato **Connesso** richiede comunque la verifica di disponibilità. Senza tunnel attivi il controllo di avvio è limitato a `--version`.
+
+I test usano risposte simulate e non contattano GitHub.
 
 ### Aggiungere una sezione
 

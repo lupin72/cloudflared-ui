@@ -189,6 +189,17 @@ fn main() {
                     )
                     .unwrap();
                 expect(&window, "document.querySelector('#update-result').textContent === 'Version available 2027.1.0'");
+                expect(&window, "document.querySelector('#install-update:enabled')?.textContent === 'Install 2027.1.0'");
+                window
+                    .eval("document.querySelector('#install-update').click()")
+                    .unwrap();
+                expect(&window, "document.querySelector('#confirm-update[open] h3')?.textContent === 'Install cloudflared 2027.1.0?'");
+                window.eval("document.documentElement.lang = 'it'; window.dispatchEvent(new Event('language-changed'))").unwrap();
+                expect(&window, "document.querySelector('#confirm-update h3')?.textContent === 'Installare cloudflared 2027.1.0?' && document.querySelector('#cancel-update').textContent === 'Annulla'");
+                window
+                    .eval("document.querySelector('#cancel-update').click()")
+                    .unwrap();
+                expect(&window, "!document.querySelector('#confirm-update').open && document.querySelector('#install-update:enabled')?.textContent === 'Installa 2027.1.0'");
             }
             expect(&window, "log.textContent === 'Synthetic connection ready'");
         }
