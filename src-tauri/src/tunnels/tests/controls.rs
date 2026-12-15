@@ -1,7 +1,7 @@
 use super::*;
 use crate::tunnels::controls::*;
 use std::{fs, os::unix::fs::PermissionsExt, sync::mpsc, time::Duration};
-use tauri::{Listener, WebviewWindow};
+use tauri::{Listener, Manager, WebviewWindow};
 
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -17,12 +17,10 @@ struct Session {
 
 impl Session {
     fn new(script: &str) -> Self {
-        let s = Self::open(tempfile::tempdir().unwrap(), script);
-        s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
-            .unwrap();
-        s
+        Self::open(script, None)
     }
-    fn open(dir: tempfile::TempDir, script: &str) -> Self {
+    fn open(script: &str, data: Option<&std::path::Path>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
         fs::create_dir_all(&bin).unwrap();
         let path = bin.join("amd64");
@@ -40,7 +38,7 @@ impl Session {
             .unwrap()
             .success());
         let elapsed = Arc::new(AtomicU64::default());
-        let mut store = Store::new(dir.path().into(), Memory::default());
+        let mut store = Store::new(data.unwrap_or(dir.path()).into(), Memory::default());
         let clock = elapsed.clone();
         store.log_time = Box::new(move || 1_800_000_000 + clock.load(Ordering::Relaxed));
         let clock = elapsed.clone();
@@ -56,6 +54,7 @@ impl Session {
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
+                external::external_processes,
                 add_tunnel,
                 crate::tunnels::controls::logs::log_history,
                 crate::tunnels::controls::logs::clear_logs,
@@ -77,13 +76,18 @@ impl Session {
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        Self {
+        let s = Self {
             elapsed,
             window,
             events,
             _app: app,
             _dir: dir,
+        };
+        if data.is_none() {
+            s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
+                .unwrap();
         }
+        s
     }
     fn call(&self, cmd: &str, body: Value) -> Result<Value, Value> {
         get_ipc_response(
@@ -166,6 +170,10 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
             assert!(Instant::now() < deadline, "no readiness request");
             std::thread::sleep(Duration::from_millis(10));
         };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
         let mut request = [0; 512];
         let n = socket.read(&mut request).unwrap();
         assert!(request[..n].starts_with(b"GET /ready HTTP/1."));
@@ -228,6 +236,130 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
 }
 
 mod logs;
+#[test]
+fn unknown_external_is_read_only_and_does_not_block_start() {
+    let s = Session::new("exec /bin/sleep 30");
+    let path = s._dir.path().join("synthetic").join("cloudflared");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::copy("/bin/sleep", &path).unwrap();
+    let mut child = std::process::Command::new(path).arg("30").spawn().unwrap();
+    let pid = child.id();
+    s._app.state::<Store>().processes.lock().unwrap().pids = Box::new(move || vec![pid]);
+    let list = || s.call("external_processes", json!({})).unwrap();
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    s.event("stopped");
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    s.call("quit", json!({})).unwrap();
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(list(), json!([]));
+}
+
+#[test]
+fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let owner = Session::new(&format!(
+        "read -r secret\necho $$ > '{}'\nexec /bin/sleep 120",
+        pid_file.display()
+    ));
+    let other = Session::open(
+        "read -r secret\necho ready\nexec /bin/sleep 120",
+        Some(owner._dir.path()),
+    );
+    add_second(&other);
+    let (tx, changes) = mpsc::channel();
+    other.window.listen_any("tunnels-changed", move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+    external::watch(other._app.handle().clone());
+    owner.action("start_tunnel").unwrap();
+    owner.event("starting");
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let pid: u32 = loop {
+        if let Ok(value) = fs::read_to_string(&pid_file) {
+            if let Ok(pid) = value.trim().parse() {
+                break pid;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    for session in [&owner, &other] {
+        session._app.state::<Store>().processes.lock().unwrap().pids = Box::new(move || vec![pid]);
+    }
+    let list = |s: &Session| s.call("external_processes", json!({})).unwrap();
+    // During exec macOS may temporarily deny process metadata.
+    while list(&other) == json!([]) {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        changes.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "null"
+    );
+    assert_eq!(list(&owner), json!([]));
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "external"
+    );
+    assert_eq!(other.action("start_tunnel"), Err(json!("external")));
+    let (tx, results) = mpsc::channel();
+    other
+        .window
+        .listen_any("tunnel-control-result", move |event| {
+            tx.send(event.payload().to_owned()).unwrap();
+        });
+    let (tx, logs) = mpsc::channel();
+    other.window.listen_any("tunnel-log", move |event| {
+        tx.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    assert_eq!(other.call("start_all", json!({})), Ok(json!([])));
+    assert_eq!(results.recv_timeout(Duration::from_secs(5)).unwrap(), "[]");
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
+    assert_eq!(other.action("stop_tunnel"), Err(json!("stopped")));
+    assert_eq!(other.call("stop_all", json!({})), Ok(json!([])));
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    other.call("start_all", json!({})).unwrap();
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
+    other.call("quit", json!({})).unwrap();
+    for state in ["starting", "stopped"] {
+        assert_eq!(
+            other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({"id":OTHER,"state":state,"seconds":0})
+        );
+    }
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    owner.action("stop_tunnel").unwrap();
+    owner.event("stopped");
+    assert_eq!(list(&other), json!([]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "stopped"
+    );
+}
+
 #[test]
 fn repeated_global_controls_preserve_active_tunnels_and_skip_stopped_ones() {
     let s = Session::new("exec /bin/sleep 30");

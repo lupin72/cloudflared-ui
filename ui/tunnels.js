@@ -9,8 +9,13 @@
   const startNow = form.querySelector("#start-now");
   const autoStart = form.querySelector("#auto-start");
   const rows = new Map();
+  const external = section.querySelector("#external");
+  const externalList = external.querySelector("#external-list");
+  let processes = [];
   const messages = {
     it: {
+      externalTitle: "Processi esterni (sola lettura)", unidentified: "Tunnel non identificato",
+      external: "Tunnel già avviato da un’altra sessione.",
       login: "Avvio al login non attivo. Verifica Cloudflared UI in Impostazioni di Sistema → Generali → Elementi login.",
       automatic: "Avvio automatico", startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
       starting: "In avvio", checking: "In verifica", connected: "Connesso", reconnecting: "In riconnessione",
@@ -23,6 +28,8 @@
       cleanup: "Salvataggio fallito. Verifica la voce nel Portachiavi."
     },
     en: {
+      externalTitle: "External processes (read-only)", unidentified: "Unidentified tunnel",
+      external: "Tunnel already started by another session.",
       login: "Launch at login is off. Check Cloudflared UI in System Settings → General → Login Items.",
       automatic: "Auto-start", startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
       starting: "Starting", checking: "Checking connection", connected: "Connected", reconnecting: "Reconnecting",
@@ -54,6 +61,7 @@
     submit.textContent = text.add;
     autoStart.labels[0].textContent = text.automatic;
     startNow.labels[0].textContent = text.startNow;
+    renderExternal(text);
     rows.forEach(row => render(row, text));
     form.querySelector("[role=status]").textContent = status ? text[status] : "";
   }
@@ -75,6 +83,16 @@
   window.addEventListener("blur", mask);
   document.addEventListener("visibilitychange", mask);
 
+  function renderExternal(text = messages[document.documentElement.lang] ?? messages.en) {
+    external.hidden = processes.length === 0;
+    external.querySelector("h3").textContent = text.externalTitle;
+    externalList.replaceChildren(...processes.map(({ pid, id }) => {
+      const item = document.createElement("li");
+      item.textContent = (rows.get(id)?.name ?? id ?? text.unidentified) + " · PID " + pid;
+      return item;
+    }));
+  }
+
   function render(row, text = messages[document.documentElement.lang] ?? messages.en) {
     const { state, seconds } = row;
     const duration = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
@@ -84,15 +102,22 @@
     row.active = ["starting", "connected", "reconnecting", "checking"].includes(state);
     row.automatic.textContent = text.automatic;
     row.button.textContent = row.active ? text.stop : text.start;
-    row.button.disabled = row.pending || state === "unknown";
+    const elsewhere = !row.active && processes.some(process => process.id === row.id);
+    row.button.hidden = elsewhere;
+    row.button.disabled = elsewhere || row.pending || state === "unknown";
+    if (elsewhere) row.label.textContent = text.external;
   }
 
   let revision = 0;
   async function refresh() {
     const request = ++revision;
     try {
-      const states = await invoke("tunnel_status");
+      const [states, observed] = await Promise.all([
+        invoke("tunnel_status"), invoke("external_processes").catch(() => [])
+      ]);
       if (request !== revision) return;
+      processes = observed;
+      renderExternal();
       for (const { id, state, seconds } of states) {
         const row = rows.get(id);
         if (row) render(Object.assign(row, { state, seconds }));
@@ -109,8 +134,8 @@
     try {
       await invoke(row.active ? "stop_tunnel" : "start_tunnel", { id });
     } catch (error) {
-      if (error === "storage") {
-        status = "storage";
+      if (error === "storage" || error === "external") {
+        status = error;
         translate();
       }
     } finally {
@@ -121,7 +146,7 @@
 
   window.__TAURI__.event.listen("tunnel-state", refresh).catch(() => {});
   window.addEventListener("focus", refresh);
-  setInterval(() => { if (rows.size && !document.hidden) refresh(); }, 1000);
+  setInterval(() => { if (!document.hidden) refresh(); }, 1000);
 
   function appendTunnel(tunnel) {
     const row = document.createElement("li");
@@ -155,7 +180,7 @@
     });
     identity.append(preference);
     row.append(identity, label, button);
-    const item = { automatic, label, button, state: "stopped", seconds: 0 };
+    const item = { id: tunnel.id, name: tunnel.name, automatic, label, button, state: "stopped", seconds: 0 };
     rows.set(tunnel.id, item);
     window.dispatchEvent(new CustomEvent("tunnel-listed", { detail: tunnel }));
     render(item);

@@ -149,7 +149,7 @@ fn history_reopens_with_only_redacted_output() {
     assert_eq!(live["text"], "ERR failed [REDACTED] password=[REDACTED]");
     s.event("starting");
     s.event("error");
-    let reopened = Session::open(s._dir, "");
+    let reopened = Session::open("", Some(s._dir.path()));
     let history = reopened.call("log_history", json!({})).unwrap();
     assert_eq!(history.as_array().unwrap().len(), 1);
     assert_eq!(history[0]["text"], live["text"]);
@@ -182,7 +182,7 @@ fn history_keeps_only_the_newest_quarter_mib_for_up_to_seven_days() {
     assert!(lines[15]["text"].as_str().unwrap().starts_with("INF 17 "));
     s.elapsed.store(604801, Ordering::Relaxed);
     assert_eq!(s.call("log_history", json!({})), Ok(json!([])));
-    let reopened = Session::open(s._dir, "");
+    let reopened = Session::open("", Some(s._dir.path()));
     assert_eq!(reopened.call("log_history", json!({})), Ok(json!([])));
 }
 
@@ -258,6 +258,6 @@ fn clear_removes_all_levels_across_restarts() {
     );
     s.call("clear_logs", json!({})).unwrap();
     assert_eq!(s.call("log_history", json!({})), Ok(json!([])));
-    let reopened = Session::open(s._dir, "");
+    let reopened = Session::open("", Some(s._dir.path()));
     assert_eq!(reopened.call("log_history", json!({})), Ok(json!([])));
 }

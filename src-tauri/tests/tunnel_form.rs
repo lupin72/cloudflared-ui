@@ -19,7 +19,12 @@ fn main() {
     context.config_mut().app.app_directories_override = Some(
         tauri::utils::config::AppDirectoriesOverride::Root(dir.path().into()),
     );
-    let app = cloudflared_ui::builder()
+    static PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let path = dir.path().join("cloudflared");
+    std::fs::copy("/bin/sleep", &path).unwrap();
+    let mut child = std::process::Command::new(path).arg("120").spawn().unwrap();
+    PID.set(child.id()).unwrap();
+    let app = cloudflared_ui::builder_with_processes(|| vec![*PID.get().unwrap()])
         .on_page_load(move |_, page| {
             if matches!(page.event(), PageLoadEvent::Finished) {
                 ready.send(()).unwrap();
@@ -83,6 +88,19 @@ fn main() {
         );
         window.eval("document.documentElement.lang = 'en'").unwrap();
         check("document.querySelector('label[for=start-now]')?.textContent === 'Start now'");
+        check("document.querySelector('#external h3')?.textContent === 'External processes (read-only)'");
+        check(&format!("document.querySelector('#external li')?.textContent.includes('PID {}') && !document.querySelector('#external button')", child.id()));
+        check(
+            "document.querySelector('#external li')?.textContent.includes('Unidentified tunnel')",
+        );
+        window.eval("document.documentElement.lang = 'it'").unwrap();
+        check("document.querySelector('#external h3')?.textContent === 'Processi esterni (sola lettura)' && document.querySelector('#external li')?.textContent.includes('Tunnel non identificato')");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        window
+            .eval("window.dispatchEvent(new Event('focus'))")
+            .unwrap();
+        check("document.querySelector('#external')?.hidden && !document.querySelector('#external li')");
         window.eval("window.__TAURI__.core.invoke('quit')").unwrap();
     });
     assert_eq!(app.run_return(|_, _| {}), 0);

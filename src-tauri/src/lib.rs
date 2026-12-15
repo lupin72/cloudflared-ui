@@ -18,16 +18,25 @@ fn open_window<R: tauri::Runtime>(app: AppHandle<R>) -> tauri::Result<()> {
 }
 
 pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(updates::github, login::register)
+    builder_with_releases(
+        updates::github,
+        tunnels::controls::external::pids,
+        login::register,
+    )
 }
 
 // Native WebView tests run with an offline release source by default.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(|| None, || login::Login(|| false))
+    builder_with_processes(Vec::new)
+}
+
+pub fn builder_with_processes(pids: fn() -> Vec<u32>) -> tauri::Builder<tauri::Wry> {
+    builder_with_releases(|| None, pids, || login::Login(|| false))
 }
 
 fn builder_with_releases(
     fetch: fn() -> Option<Vec<u8>>,
+    pids: fn() -> Vec<u32>,
     register_login: fn() -> login::Login,
 ) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
@@ -44,7 +53,7 @@ fn builder_with_releases(
                 .build(),
         )
         .setup(move |app| {
-            app.manage(tunnels::Store::local(app.path().app_data_dir()?));
+            app.manage(tunnels::Store::local(app.path().app_data_dir()?, pids));
             app.manage(tunnels::controls::logs::Destinations {
                 downloads: app.path().download_dir().ok(),
                 clipboard: Box::new(tunnels::controls::logs::copy_text),
@@ -71,6 +80,7 @@ fn builder_with_releases(
                     id => tray::control(app, id),
                 })
                 .build(app)?;
+            tunnels::controls::external::watch(app.handle().clone());
             tray::install(app.handle(), menu)?;
             Ok(())
         })
@@ -97,6 +107,7 @@ fn builder_with_releases(
             tunnels::controls::logs::log_history,
             tunnels::controls::logs::clear_logs,
             tunnels::controls::logs::share_logs,
+            tunnels::controls::external::external_processes,
             tunnels::startup::set_auto_start,
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,
