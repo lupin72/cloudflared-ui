@@ -9,7 +9,7 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
-    "macOS": { "signingIdentity": "-" },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "15.0" },
     "resources": ["cloudflared/"]
   },
   "app": {

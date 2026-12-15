@@ -1,4 +1,7 @@
 (() => {
+  window.__TAURI__.app.getVersion().then(value => {
+    document.getElementById("app-version").textContent = `Cloudflared UI ${value}`;
+  });
   const status = document.getElementById("cloudflared-version");
   const messages = {
     it: {
