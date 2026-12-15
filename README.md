@@ -30,6 +30,12 @@ Inserisci il nome e il token di un tunnel già configurato oppure incolla il com
 
 Usa **Avvia** e **Ferma** nella riga del tunnel. **Connesso** e la durata si basano sulla conferma di almeno una connessione a Cloudflare da parte del processo avviato dall’app. La raggiungibilità del servizio di origine va verificata separatamente. **In verifica** indica una risposta incerta. **In riconnessione** indica che tutte le connessioni confermate sono cadute. Chiudendo la finestra i tunnel rimangono attivi. **Esci** arresta i processi gestiti dall’app.
 
+## Avvio al login
+
+Su macOS 13 o successivo, apri una volta Cloudflared UI da Applicazioni. L’app usa `SMAppService` per registrarsi tra gli elementi di login dell’utente. Il bundle è configurato per la firma locale ad hoc. Se macOS richiede l’approvazione o l’avvio al login non è attivo, la finestra mostra un avviso. Controlla **Impostazioni di Sistema → Generali → Elementi login**. L’eseguibile di sviluppo avviato con `cargo run` non viene registrato.
+
+Seleziona **Avvio automatico** nel modulo di aggiunta o nella riga di un tunnel. A ogni nuova esecuzione, anche manuale, l’app avvia solo i tunnel selezionati e lascia la finestra nascosta. **Ferma** vale per la sessione corrente. Riaprire la finestra non riattiva il tunnel. Per verificare il ripristino senza disconnetterti, scegli **Esci** e riavvia l’app.
+
 ## Verifica del ciclo di vita
 
 In una sessione grafica macOS esegui `cargo test --locked` da `src-tauri`. Il test apre una WebView reale, invoca i comandi Tauri e verifica gli eventi di sessione, la visibilità e l’identità della finestra nativa.

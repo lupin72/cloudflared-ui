@@ -7,10 +7,12 @@
   const toggle = form.querySelector("button[type=button]");
   const submit = form.querySelector("button[type=submit]");
   const startNow = form.querySelector("#start-now");
+  const autoStart = form.querySelector("#auto-start");
   const rows = new Map();
   const messages = {
     it: {
-      startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
+      login: "Avvio al login non attivo. Verifica Cloudflared UI in Impostazioni di Sistema → Generali → Elementi login.",
+      automatic: "Avvio automatico", startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
       starting: "In avvio", checking: "In verifica", connected: "Connesso", reconnecting: "In riconnessione",
       retrying: "Nuovo tentativo tra", rejected: "Token rifiutato. Sostituiscilo per riprovare.",
       error: "Errore di avvio o connessione", unknown: "Stato non disponibile",
@@ -22,7 +24,8 @@
       cleanup: "Salvataggio fallito. Verifica la voce nel Portachiavi."
     },
     en: {
-      startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
+      login: "Launch at login is off. Check Cloudflared UI in System Settings → General → Login Items.",
+      automatic: "Auto-start", startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
       starting: "Starting", checking: "Checking connection", connected: "Connected", reconnecting: "Reconnecting",
       retrying: "Retrying in", rejected: "Token rejected. Replace it to retry.",
       error: "Start or connection failed", unknown: "Status unavailable",
@@ -34,16 +37,24 @@
       cleanup: "Save failed. Check the Keychain entry."
     }
   };
+  const warning = section.querySelector("#login-warning");
+  async function checkLogin() {
+    warning.hidden = await invoke("login_enabled").catch(() => false);
+  }
+  window.addEventListener("focus", checkLogin);
+  checkLogin();
   let status = "";
   let timer;
 
   function translate() {
     const text = document.documentElement.lang.startsWith("it") ? messages.it : messages.en;
+    warning.textContent = text.login;
     section.querySelector("h2").textContent = text.title;
     name.labels[0].textContent = text.name;
     token.labels[0].textContent = text.token;
     toggle.textContent = token.type === "password" ? text.show : text.hide;
     submit.textContent = text.add;
+    autoStart.labels[0].textContent = text.automatic;
     startNow.labels[0].textContent = text.startNow;
     rows.forEach(row => render(row, text));
     form.querySelector("[role=status]").textContent = status ? text[status] : "";
@@ -74,6 +85,7 @@
     if (state === "retrying") row.label.textContent += ` ${row.retryIn} s`;
     row.label.dataset.state = state;
     row.active = ["starting", "connected", "reconnecting", "checking", "retrying"].includes(state);
+    row.automatic.textContent = text.automatic;
     row.button.textContent = row.active ? text.stop : text.start;
     row.button.disabled = row.pending || state === "unknown";
   }
@@ -125,8 +137,28 @@
     const button = document.createElement("button");
     button.type = "button";
     button.addEventListener("click", () => control(tunnel.id));
+    const preference = document.createElement("label");
+    preference.className = "start-now";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = tunnel.autoStart;
+    const automatic = document.createElement("span");
+    preference.append(checkbox, automatic);
+    checkbox.addEventListener("change", async () => {
+      checkbox.disabled = true;
+      try {
+        await invoke("set_auto_start", { id: tunnel.id, enabled: checkbox.checked });
+      } catch {
+        checkbox.checked = !checkbox.checked;
+        status = "storage";
+        translate();
+      } finally {
+        checkbox.disabled = false;
+      }
+    });
+    identity.append(preference);
     row.append(identity, label, button);
-    const item = { label, button, state: "stopped", seconds: 0 };
+    const item = { automatic, label, button, state: "stopped", seconds: 0 };
     rows.set(tunnel.id, item);
     window.dispatchEvent(new CustomEvent("tunnel-listed", { detail: tunnel }));
     render(item);
@@ -139,10 +171,10 @@
     status = "";
     mask();
     const start = startNow.checked;
-    startNow.disabled = toggle.disabled = true;
+    autoStart.disabled = startNow.disabled = toggle.disabled = true;
     submit.disabled = name.disabled = token.disabled = true;
     try {
-      const tunnel = await invoke("add_tunnel", { name: name.value, token: token.value });
+      const tunnel = await invoke("add_tunnel", { name: name.value, token: token.value, autoStart: autoStart.checked });
       appendTunnel(tunnel);
       form.reset();
       status = "saved";
@@ -150,7 +182,7 @@
     } catch (error) {
       status = Object.hasOwn(messages.en, error) ? error : "storage";
     } finally {
-      startNow.disabled = toggle.disabled = false;
+      autoStart.disabled = startNow.disabled = toggle.disabled = false;
       submit.disabled = name.disabled = token.disabled = false;
       translate();
     }
