@@ -13,14 +13,23 @@ use uuid::Uuid;
 pub(super) struct Endpoint {
     connector: Option<Uuid>,
     port: Option<u16>,
+    pub rejected: bool,
+}
+
+pub(super) struct Watch {
+    pub endpoint: Arc<Mutex<Endpoint>>,
+    pub readers: [thread::JoinHandle<()>; 2],
 }
 
 impl Endpoint {
-    pub fn watch(child: &mut Child) -> Result<Arc<Mutex<Self>>, ()> {
+    pub fn watch(child: &mut Child) -> Result<Watch, ()> {
         let endpoint = Arc::new(Mutex::new(Self::default()));
-        drain(child.stdout.take().unwrap(), endpoint.clone())?;
-        drain(child.stderr.take().unwrap(), endpoint.clone())?;
-        Ok(endpoint)
+        let stdout = drain(child.stdout.take().unwrap(), endpoint.clone())?;
+        let stderr = drain(child.stderr.take().unwrap(), endpoint.clone())?;
+        Ok(Watch {
+            endpoint,
+            readers: [stdout, stderr],
+        })
     }
 
     pub fn complete(self) -> bool {
@@ -75,7 +84,10 @@ impl Endpoint {
 }
 
 // Never retain or forward raw output. Discard oversized lines in bounded chunks.
-fn drain(pipe: impl Read + Send + 'static, endpoint: Arc<Mutex<Endpoint>>) -> Result<(), ()> {
+fn drain(
+    pipe: impl Read + Send + 'static,
+    endpoint: Arc<Mutex<Endpoint>>,
+) -> Result<thread::JoinHandle<()>, ()> {
     thread::Builder::new()
         .spawn(move || {
             let mut reader = BufReader::new(pipe);
@@ -96,10 +108,14 @@ fn drain(pipe: impl Read + Send + 'static, endpoint: Arc<Mutex<Endpoint>>) -> Re
                 #[derive(Deserialize)]
                 struct Log {
                     message: String,
+                    error: Option<String>,
                 }
-                let Ok(Log { message }) = serde_json::from_slice(&line) else {
+                let Ok(Log { message, error }) = serde_json::from_slice(&line) else {
                     continue;
                 };
+                if super::retry::rejected(&message, error.as_deref()) {
+                    endpoint.lock().unwrap().rejected = true;
+                }
                 if let Some(id) = message
                     .strip_prefix("Generated Connector ID: ")
                     .and_then(|v| Uuid::parse_str(v).ok())
@@ -117,6 +133,5 @@ fn drain(pipe: impl Read + Send + 'static, endpoint: Arc<Mutex<Endpoint>>) -> Re
                 }
             }
         })
-        .map(|_| ())
         .map_err(|_| ())
 }
