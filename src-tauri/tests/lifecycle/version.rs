@@ -18,7 +18,7 @@ pub fn check(window: &tauri::WebviewWindow) {
     let version = loop {
         let text = eval("document.getElementById('cloudflared-version').textContent");
         match text.as_str() {
-            r#""Bundled cloudflared version 2026.12.0""# => break true,
+            r#""Active cloudflared version 2026.12.0""# => break true,
             r#""cloudflared is missing. Reinstall the app.""# => break false,
             _ if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
             _ => panic!("Unexpected version message: {text}"),
@@ -32,7 +32,7 @@ pub fn check(window: &tauri::WebviewWindow) {
     assert_eq!(
         italian,
         if version {
-            r#""Versione inclusa di cloudflared 2026.12.0""#
+            r#""Versione attiva di cloudflared 2026.12.0""#
         } else {
             r#""cloudflared manca nell’app. Reinstalla l’app.""#
         }

@@ -67,8 +67,9 @@ fn builder_with_releases(
             app.manage(register_login());
             let menu = language::menu(app.handle())?;
             watch_recovery(app.handle());
-            tunnels::startup::restore(app.handle());
+            // Restored tunnels must resolve the installed version on their first launch.
             updates::start(app.handle(), fetch)?;
+            tunnels::startup::restore(app.handle());
             TrayIconBuilder::with_id("status")
                 .icon_templated(tauri::include_image!("icons/icon.png"))
                 .tooltip("Cloudflared UI")
@@ -106,6 +107,8 @@ fn builder_with_releases(
             language::set_language,
             cloudflared::cloudflared_version,
             updates::check_cloudflared_update,
+            updates::install::change_cloudflared,
+            crate::updates::install::cloudflared_plan,
             tunnels::add_tunnel,
             tunnels::controls::logs::log_history,
             tunnels::controls::logs::clear_logs,
