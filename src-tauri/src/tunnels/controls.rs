@@ -73,6 +73,23 @@ impl Processes {
             .map_or(0, |t| (self.now)().duration_since(t).as_secs());
         Status { id, state, seconds }
     }
+    // A managed process already holds the reservation until it stops.
+    pub(super) fn reserve_change(
+        &self,
+        store: &Store,
+        id: &str,
+    ) -> Result<Option<external::Registration>, &'static str> {
+        if self
+            .entries
+            .get(id)
+            .is_some_and(|e| e.registration.is_some())
+        {
+            Ok(None)
+        } else {
+            external::Registration::reserve(&store.dir, id).map(Some)
+        }
+    }
+
     pub(super) fn detach(
         &mut self,
         app: &AppHandle<impl Runtime>,

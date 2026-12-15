@@ -34,8 +34,9 @@ pub(crate) fn edit_tunnel<R: tauri::Runtime>(
     let updated = tunnel.clone();
     let file = stage(&store, &tunnels)?;
     let path = store.dir.join("tunnels.json");
+    let mut processes = store.processes.lock().unwrap();
+    let _reservation = processes.reserve_change(&store, &id)?;
     if let Some(value) = replacement {
-        let mut processes = store.processes.lock().unwrap();
         let old = store.credentials.get(&id).map_err(|_| "keychain")?;
         store
             .credentials
@@ -68,6 +69,7 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
     tunnels.remove(index);
     let file = stage(&store, &tunnels)?;
     let mut processes = store.processes.lock().unwrap();
+    let _reservation = processes.reserve_change(&store, &id)?;
     let old = store.credentials.get(&id).map_err(|_| "keychain")?;
     let original = std::str::from_utf8(&old).map_err(|_| "keychain")?;
     let running = processes.detach(&app, &id);

@@ -183,3 +183,29 @@ fn stopped_tunnel_changes_refresh_the_menu_without_disclosing_credentials() {
         json!([])
     );
 }
+
+#[test]
+fn another_session_cannot_change_or_remove_a_running_tunnel() {
+    let (owner, respond) = ready_session(&token());
+    owner.action("start_tunnel").unwrap();
+    owner.event("starting");
+    respond(ID, 1);
+    owner.event("connected");
+    for (command, body) in [
+        ("remove_tunnel", json!({"id":ID})),
+        (
+            "edit_tunnel",
+            json!({"id":ID,"name":"Other","token":rotated()}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(&owner._dir, owner.keys.clone(), command, body),
+            Err(json!("external"))
+        );
+    }
+    assert_eq!(
+        owner.call("quick_status", json!({})).unwrap()["tunnels"],
+        json!([{"id":ID,"name":"Synthetic","state":"connected"}])
+    );
+    owner.action("stop_tunnel").unwrap();
+}
