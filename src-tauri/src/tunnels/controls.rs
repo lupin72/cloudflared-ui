@@ -1,3 +1,4 @@
+pub(crate) mod external;
 mod logs;
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
@@ -17,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
+    pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
     exiting: bool,
     entries: HashMap<String, Entry>,
     generation: u64,
@@ -25,6 +27,7 @@ pub(super) struct Processes {
 impl Default for Processes {
     fn default() -> Self {
         Self {
+            pids: Box::new(Vec::new),
             exiting: false,
             entries: HashMap::new(),
             generation: 0,
@@ -42,6 +45,7 @@ struct Entry {
 struct Managed {
     child: Child,
     _home: tempfile::TempDir,
+    _registration: external::Registration,
 }
 
 impl Drop for Managed {
@@ -116,6 +120,7 @@ pub(crate) fn start_tunnel<R: Runtime>(
     {
         return Err("busy");
     }
+    let registration = external::Registration::reserve(&store.dir, &id)?;
     processes.generation += 1;
     let generation = processes.generation;
     processes.entries.insert(
@@ -144,9 +149,11 @@ pub(crate) fn start_tunnel<R: Runtime>(
             let mut managed = Managed {
                 child: cmd.spawn().map_err(|_| ())?,
                 _home: home,
+                _registration: registration,
             };
             let output = logs::Output::new(app.clone(), id.clone(), &token)?;
             let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
+            managed._registration.publish(managed.child.id())?;
             let mut stdin = managed.child.stdin.take().unwrap();
             thread::Builder::new()
                 .spawn(move || {

@@ -8,6 +8,7 @@ tauri-build = "2"
 
 [dependencies]
 base64 = "0.22"
+libc = "0.2"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSLocale", "NSArray", "NSString"] }
 security-framework = "3"
 regex = "1"

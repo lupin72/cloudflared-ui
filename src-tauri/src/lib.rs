@@ -16,15 +16,22 @@ fn open_window(app: AppHandle) -> tauri::Result<()> {
 }
 
 pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(updates::github)
+    builder_with_releases(updates::github, tunnels::controls::external::pids)
 }
 
 // Native WebView tests run with an offline release source by default.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(|| None)
+    builder_with_processes(Vec::new)
 }
 
-fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri::Wry> {
+pub fn builder_with_processes(pids: fn() -> Vec<u32>) -> tauri::Builder<tauri::Wry> {
+    builder_with_releases(|| None, pids)
+}
+
+fn builder_with_releases(
+    fetch: fn() -> Option<Vec<u8>>,
+    pids: fn() -> Vec<u32>,
+) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("managed-tunnels")
@@ -39,7 +46,7 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
                 .build(),
         )
         .setup(move |app| {
-            app.manage(tunnels::Store::local(app.path().app_data_dir()?));
+            app.manage(tunnels::Store::local(app.path().app_data_dir()?, pids));
             app.set_activation_policy(ActivationPolicy::Accessory);
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
@@ -81,9 +88,11 @@ fn builder_with_releases(fetch: fn() -> Option<Vec<u8>>) -> tauri::Builder<tauri
             cloudflared::cloudflared_version,
             updates::check_cloudflared_update,
             tunnels::add_tunnel,
+            tunnels::controls::external::external_processes,
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,
             tunnels::controls::stop_tunnel,
+            tunnels::quick::stop_all,
             tunnels::list_tunnels
         ])
 }
