@@ -22,6 +22,7 @@ pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
         updates::github,
         tunnels::controls::external::pids,
         login::register,
+        tunnels::controls::recovery::watch,
     )
 }
 
@@ -31,13 +32,14 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
 }
 
 pub fn builder_with_processes(pids: fn() -> Vec<u32>) -> tauri::Builder<tauri::Wry> {
-    builder_with_releases(|| None, pids, || login::Login(|| false))
+    builder_with_releases(|| None, pids, || login::Login(|| false), |_| {})
 }
 
 fn builder_with_releases(
     fetch: fn() -> Option<Vec<u8>>,
     pids: fn() -> Vec<u32>,
     register_login: fn() -> login::Login,
+    watch_recovery: fn(&AppHandle),
 ) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(
@@ -63,9 +65,10 @@ fn builder_with_releases(
                 app.path().resource_dir().unwrap_or_default(),
             ));
             app.manage(register_login());
+            let menu = language::menu(app.handle())?;
+            watch_recovery(app.handle());
             tunnels::startup::restore(app.handle());
             updates::start(app.handle(), fetch)?;
-            let menu = language::menu(app.handle())?;
             TrayIconBuilder::with_id("status")
                 .icon_templated(tauri::include_image!("icons/icon.png"))
                 .tooltip("Cloudflared UI")

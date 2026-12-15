@@ -1,6 +1,7 @@
 pub(crate) mod external;
 pub(crate) mod logs;
 mod readiness;
+pub(crate) mod recovery;
 mod retry;
 use super::{list_tunnels, parse_token, Store};
 use crate::cloudflared::Bundle;
@@ -21,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
     pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
+    online: Option<bool>,
     exiting: bool,
     entries: HashMap<String, Entry>,
     rejected: HashMap<String, [u8; 32]>,
@@ -31,6 +33,7 @@ impl Default for Processes {
     fn default() -> Self {
         Self {
             pids: Box::new(Vec::new),
+            online: None,
             exiting: false,
             entries: HashMap::new(),
             rejected: HashMap::new(),
@@ -40,6 +43,7 @@ impl Default for Processes {
     }
 }
 struct Entry {
+    outage: recovery::Outage,
     retry: retry::Retry,
     since: Option<Instant>,
     generation: u64,
@@ -161,9 +165,11 @@ pub(crate) fn start_tunnel<R: Runtime>(
     }
     processes.generation += 1;
     let generation = processes.generation;
+    let now = (processes.now)();
     processes.entries.insert(
         id.clone(),
         Entry {
+            outage: recovery::Outage::Since(now),
             retry: Default::default(),
             generation,
             since: None,
@@ -256,6 +262,9 @@ pub(crate) fn start_tunnel<R: Runtime>(
                     if ready == Some(true) {
                         endpoint.lock().unwrap().rejected = false;
                         entry.retry = Default::default();
+                        entry.outage = recovery::Outage::Connected;
+                    } else if ready == Some(false) {
+                        entry.outage.disconnect(now);
                     }
                     let state = match ready {
                         Some(true) => "connected",
@@ -274,6 +283,12 @@ pub(crate) fn start_tunnel<R: Runtime>(
                         processes.notify(&app, &id);
                     }
                 }
+                processes
+                    .entries
+                    .get_mut(&id)
+                    .unwrap()
+                    .outage
+                    .check(&app, &id, now);
             }
             // Reap before waiting for the final registration message on either pipe.
             {
