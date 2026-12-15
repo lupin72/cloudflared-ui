@@ -1,5 +1,5 @@
 use super::{list_tunnels, Store, Tunnel};
-use tauri::State;
+use tauri::{Emitter, State};
 
 fn stage(store: &Store, tunnels: &[Tunnel]) -> Result<tempfile::NamedTempFile, &'static str> {
     let file = tempfile::NamedTempFile::new_in(&store.dir).map_err(|_| "storage")?;
@@ -48,10 +48,11 @@ pub(crate) fn edit_tunnel<R: tauri::Runtime>(
                 .map_err(|_| "cleanup")?;
             return Err("storage");
         }
-        super::controls::restart_if_running(app, &mut processes, id);
+        super::controls::restart_if_running(app.clone(), &mut processes, id);
     } else {
         file.persist(path).map_err(|_| "storage")?;
     }
+    let _ = app.emit("tunnels-changed", ());
     Ok(updated)
 }
 
@@ -79,6 +80,7 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
             .map_err(|_| "cleanup")?;
         "storage"
     } else {
+        let _ = app.emit("tunnels-changed", ());
         return Ok(());
     };
     if let Some(registration) = running {

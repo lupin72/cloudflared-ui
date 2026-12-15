@@ -161,3 +161,25 @@ fn failed_removal_recovers_the_active_tunnel() {
         s.action("stop_tunnel").unwrap();
     }
 }
+
+#[test]
+fn stopped_tunnel_changes_refresh_the_menu_without_disclosing_credentials() {
+    let s = Session::new("exit 1");
+    let (tx, rx) = mpsc::channel();
+    s.window.listen_any("tunnels-changed", move |event| {
+        tx.send(event.payload().to_owned()).unwrap();
+    });
+    s.call("edit_tunnel", json!({"id":ID,"name":"Office"}))
+        .unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "null");
+    assert_eq!(
+        s.call("quick_status", json!({})).unwrap()["tunnels"],
+        json!([{"id":ID,"name":"Office","state":"stopped"}])
+    );
+    s.action("remove_tunnel").unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "null");
+    assert_eq!(
+        s.call("quick_status", json!({})).unwrap()["tunnels"],
+        json!([])
+    );
+}
