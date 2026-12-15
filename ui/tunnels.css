@@ -48,3 +48,13 @@
 #tunnels li span { font-variant-numeric: tabular-nums; color: var(--secondary); }
 #tunnels li [data-state=connected] { color: var(--success); }
 #tunnels li :is([data-state=error], [data-state=rejected]) { color: var(--error); }
+#tunnels .start-now[hidden] { display: none; }
+#tunnels .actions { flex-wrap: wrap; }
+#tunnels dialog {
+  max-width: min(24rem, 75vw);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#tunnels dialog::backdrop { background: rgb(0 0 0 / 35%); }
+#tunnels .confirm { color: var(--error); }

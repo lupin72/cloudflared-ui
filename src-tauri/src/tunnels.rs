@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{Emitter, State};
 
+pub(crate) mod changes;
 pub(crate) mod controls;
 pub(crate) mod quick;
 pub(crate) mod startup;
@@ -10,6 +11,9 @@ pub(crate) mod startup;
 trait Credentials: Send + Sync + 'static {
     fn get(&self, id: &str) -> Result<Vec<u8>, ()>;
     fn add(&self, id: &str, token: &str) -> Result<(), ()>;
+    fn replace(&self, _id: &str, _token: &[u8]) -> Result<(), ()> {
+        Err(())
+    }
     fn remove(&self, id: &str) -> Result<(), ()>;
 }
 
@@ -24,6 +28,9 @@ impl Credentials for Keychain {
         security_framework::os::macos::keychain::SecKeychain::default()
             .and_then(|keys| keys.add_generic_password(&self.0, id, token.as_bytes()))
             .map_err(|_| ())
+    }
+    fn replace(&self, id: &str, token: &[u8]) -> Result<(), ()> {
+        security_framework::passwords::set_generic_password(&self.0, id, token).map_err(|_| ())
     }
     fn remove(&self, id: &str) -> Result<(), ()> {
         security_framework::passwords::delete_generic_password(&self.0, id).map_err(|_| ())

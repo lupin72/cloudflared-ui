@@ -107,6 +107,8 @@ fn builder_with_releases(
             updates::install::change_cloudflared,
             crate::updates::install::cloudflared_plan,
             tunnels::add_tunnel,
+            tunnels::changes::edit_tunnel,
+            tunnels::changes::remove_tunnel,
             tunnels::controls::logs::log_history,
             tunnels::controls::logs::clear_logs,
             tunnels::controls::logs::share_logs,

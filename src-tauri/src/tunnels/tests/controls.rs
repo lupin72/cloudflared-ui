@@ -21,7 +21,15 @@ impl Session {
         Self::open(script, None)
     }
     fn open(script: &str, data: Option<&std::path::Path>) -> Self {
-        Self::configured(script, data, install::fixture)
+        Self::with_credentials(script, data, |keys, _| keys)
+    }
+
+    fn with_credentials<C: Credentials>(
+        script: &str,
+        data: Option<&std::path::Path>,
+        credentials: impl FnOnce(Memory, PathBuf) -> C,
+    ) -> Self {
+        Self::configured(script, data, install::fixture, credentials)
     }
     fn with_release(
         script: &str,
@@ -29,14 +37,15 @@ impl Session {
             &std::path::Path,
         ) -> (crate::updates::Updates, crate::updates::install::Installer),
     ) -> Self {
-        Self::configured(script, None, fixture)
+        Self::configured(script, None, fixture, |keys, _| keys)
     }
-    fn configured(
+    fn configured<C: Credentials>(
         script: &str,
         data: Option<&std::path::Path>,
         fixture: impl FnOnce(
             &std::path::Path,
         ) -> (crate::updates::Updates, crate::updates::install::Installer),
+        credentials: impl FnOnce(Memory, PathBuf) -> C,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
@@ -57,7 +66,13 @@ impl Session {
             .success());
         let elapsed = Arc::new(AtomicU64::default());
         let keys = Memory::default();
-        let mut store = Store::new(data.unwrap_or(dir.path()).into(), keys.clone());
+        let mut store = Store::new(
+            data.unwrap_or(dir.path()).into(),
+            credentials(
+                keys.clone(),
+                data.unwrap_or(dir.path()).join("tunnels.json"),
+            ),
+        );
         let clock = elapsed.clone();
         store.log_time = Box::new(move || 1_800_000_000 + clock.load(Ordering::Relaxed));
         let clock = elapsed.clone();
@@ -78,6 +93,9 @@ impl Session {
             .invoke_handler(tauri::generate_handler![
                 external::external_processes,
                 add_tunnel,
+                crate::tunnels::changes::edit_tunnel,
+                crate::tunnels::changes::remove_tunnel,
+                list_tunnels,
                 crate::tunnels::controls::logs::log_history,
                 crate::tunnels::controls::logs::clear_logs,
                 crate::tunnels::controls::logs::share_logs,
@@ -176,8 +194,14 @@ fn transient_exits_retry_once_per_deadline_without_echoing_credentials() {
     s.action("stop_tunnel").unwrap();
 }
 
-#[test]
-fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
+fn ready_session(expected: &str) -> (Session, impl Fn(&str, u32)) {
+    ready_session_with_credentials(expected, |keys, _| keys)
+}
+
+fn ready_session_with_credentials<C: Credentials>(
+    expected: &str,
+    credentials: impl FnOnce(Memory, PathBuf) -> C,
+) -> (Session, impl Fn(&str, u32)) {
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -186,19 +210,23 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let s = Session::new(&format!(
-        r#"
+    let s = Session::with_credentials(
+        &format!(
+            r#"
  read -r secret
- test "$secret" = '{}' || exit 1
+ test "$secret" = '{}' || exec /bin/sleep 30
  test "$*" = "tunnel --config config.yml --no-autoupdate --metrics 127.0.0.1:0 --output json run --token-file /dev/stdin" || exit 2
  printf '%s' '{{"message":"Generated Connector '
  echo 'ID: {ID}"}}'
  echo '{{"message":"Starting metrics server on 127.0.0.1:{port}/metrics"}}' >&2
  exec /bin/sleep 30
  "#,
-        token()
-    ));
-    let respond = |connector: &str, count: u32| {
+            expected
+        ),
+        None,
+        credentials,
+    );
+    let respond = move |connector: &str, count: u32| {
         let deadline = Instant::now() + Duration::from_secs(4);
         let mut socket = loop {
             if let Ok((socket, _)) = listener.accept() {
@@ -222,6 +250,12 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
         )
         .unwrap();
     };
+    (s, respond)
+}
+
+#[test]
+fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
+    let (s, respond) = ready_session(&token());
     s.action("start_tunnel").unwrap();
     s.event("starting");
     respond("11111111-2222-4333-8444-555555555555", 1);
@@ -272,6 +306,7 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
     shutdown(&app);
 }
 
+mod changes;
 mod install;
 mod logs;
 #[test]

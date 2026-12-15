@@ -93,6 +93,38 @@ impl Processes {
             retry_in,
         }
     }
+    // A managed process already holds the reservation until it stops.
+    pub(super) fn reserve_change(
+        &self,
+        store: &Store,
+        id: &str,
+    ) -> Result<Option<external::Registration>, &'static str> {
+        if self.switching {
+            return Err("busy");
+        }
+        if self
+            .entries
+            .get(id)
+            .is_some_and(|e| e.registration.is_some())
+        {
+            Ok(None)
+        } else {
+            external::Registration::reserve(&store.dir, id).map(Some)
+        }
+    }
+
+    pub(super) fn detach(
+        &mut self,
+        app: &AppHandle<impl Runtime>,
+        id: &str,
+    ) -> Option<external::Registration> {
+        self.rejected.remove(id);
+        let entry = self.entries.remove(id)?;
+        drop(entry.child);
+        self.notify(app, id);
+        entry.registration
+    }
+
     fn notify(&self, app: &AppHandle<impl Runtime>, id: &str) {
         let _ = app.emit("tunnel-state", self.status(id.into()));
     }
@@ -130,10 +162,10 @@ pub(crate) fn start_tunnel<R: Runtime>(
     store: State<'_, Store>,
     id: String,
 ) -> Result<(), &'static str> {
+    let mut processes = store.processes.lock().unwrap();
     if !list_tunnels(store.clone())?.iter().any(|t| t.id == id) {
         return Err("storage");
     }
-    let mut processes = store.processes.lock().unwrap();
     if processes.switching {
         return Err("busy");
     }
@@ -169,17 +201,49 @@ pub(crate) fn start_tunnel<R: Runtime>(
         }
         processes.rejected.remove(&id);
     }
-    launch(app, &mut processes, id, registration, None);
+    launch(app, &mut processes, id, registration, None, None);
     Ok(())
 }
 
+pub(super) fn restart_if_running<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+    reservation: Option<external::Registration>,
+    token: &[u8],
+) {
+    if processes.rejected.get(&id) == Some(&Sha256::digest(token).into()) {
+        return;
+    }
+    if processes
+        .entries
+        .get(&id)
+        .is_some_and(|entry| entry.state != "error")
+    {
+        if let Some(registration) = processes.detach(&app, &id).or(reservation) {
+            launch(app, processes, id, registration, None, None);
+        }
+    }
+}
+
 type Executable = (PathBuf, String);
+pub(super) fn recover<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+    registration: external::Registration,
+    token: Vec<u8>,
+) {
+    launch(app, processes, id, registration, None, Some(token));
+}
+
 fn launch<R: Runtime>(
     app: AppHandle<R>,
     processes: &mut Processes,
     id: String,
     registration: external::Registration,
     mut trial: Option<switching::Trial>,
+    mut recovery_token: Option<Vec<u8>>,
 ) {
     processes.generation += 1;
     let generation = processes.generation;
@@ -202,7 +266,7 @@ fn launch<R: Runtime>(
                 Some(t) => Ok(t.executable.clone()),
                 None => crate::updates::install::verified(&app).map_err(|_| ()),
             }
-            .and_then(|executable| prepare(&store, executable, &id));
+            .and_then(|executable| prepare(&store, executable, &id, recovery_token.take()));
             let mut processes = store.processes.lock().unwrap();
             let Some(entry) = processes
                 .entries
@@ -356,8 +420,12 @@ fn prepare(
     store: &Store,
     (path, version): Executable,
     id: &str,
+    recovery_token: Option<Vec<u8>>,
 ) -> Result<(Command, tempfile::TempDir, Vec<u8>, String), ()> {
-    let token = store.credentials.get(id)?;
+    let token = match recovery_token {
+        Some(token) => token,
+        None => store.credentials.get(id)?,
+    };
     let raw = std::str::from_utf8(&token).map_err(|_| ())?;
     if !parse_token(raw).is_some_and(|(value, key)| key == id && raw == value) {
         return Err(());

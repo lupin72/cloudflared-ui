@@ -30,6 +30,10 @@ impl Credentials for Memory {
         keys.insert(id.to_string(), token.to_string());
         Ok(())
     }
+    fn replace(&self, id: &str, token: &[u8]) -> Result<(), ()> {
+        *self.0.lock().unwrap().get_mut(id).ok_or(())? = String::from_utf8(token.to_vec()).unwrap();
+        Ok(())
+    }
     fn remove(&self, id: &str) -> Result<(), ()> {
         self.0.lock().unwrap().remove(id).map(|_| ()).ok_or(())
     }
@@ -45,6 +49,8 @@ fn invoke(
         .manage(Store::new(dir.path().into(), credentials))
         .invoke_handler(tauri::generate_handler![
             add_tunnel,
+            super::changes::edit_tunnel,
+            super::changes::remove_tunnel,
             list_tunnels,
             super::startup::set_auto_start,
             super::controls::tunnel_status
@@ -272,6 +278,7 @@ fn saved_tunnel_is_stopped_until_explicit_start() {
     );
 }
 
+mod changes;
 mod controls;
 
 mod startup;

@@ -19,6 +19,11 @@ fn main() {
     context.config_mut().app.app_directories_override = Some(
         tauri::utils::config::AppDirectoriesOverride::Root(dir.path().into()),
     );
+    std::fs::write(
+        dir.path().join("tunnels.json"),
+        r#"[{"id":"01234567-89ab-4cde-8123-456789abcdef","name":"Home","autoStart":false}]"#,
+    )
+    .unwrap();
     static PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let path = dir.path().join("cloudflared");
     std::fs::copy("/bin/sleep", &path).unwrap();
@@ -56,23 +61,23 @@ fn main() {
           document.documentElement.lang = "en";
           document.querySelector('#tunnel-name').value = "Synthetic";
           document.querySelector('#tunnel-token').value = "invalid";
-          document.querySelector('#tunnels button[type=button]').click();
+          document.querySelector('#tunnels form button[type=button]').click();
         "#,
             )
             .unwrap();
-        check("document.querySelector('#tunnel-token').type === 'text' && document.querySelector('#tunnels button').textContent === 'Hide'");
+        check("document.querySelector('#tunnel-token').type === 'text' && document.querySelector('#tunnels form button').textContent === 'Hide'");
         window
             .eval(
                 r#"
           document.querySelector('#start-now').checked = true;
           document.querySelector('#tunnels form').requestSubmit();
           document.querySelector('#start-now').click();
-          document.querySelector('#tunnels button[type=button]').click();
+          document.querySelector('#tunnels form button[type=button]').click();
         "#,
             )
             .unwrap();
         check("document.querySelector('#tunnel-token').type === 'password' && document.querySelector('#tunnels [role=status]').textContent === 'Check the token or command.'");
-        check("document.querySelector('#start-now').checked && !document.querySelector('#start-now').disabled && !document.querySelector('#tunnels button[type=button]').disabled");
+        check("document.querySelector('#start-now').checked && !document.querySelector('#start-now').disabled && !document.querySelector('#tunnels form button[type=button]').disabled");
         window.eval("window.__TAURI__.core.invoke('login_enabled').then(value => window.loginEnabled = value)").unwrap();
         check("window.loginEnabled === false");
         check("document.querySelector('#login-warning:not([hidden])')?.textContent.includes('Login Items')");
@@ -104,6 +109,23 @@ fn main() {
             .eval("window.dispatchEvent(new Event('focus'))")
             .unwrap();
         check("document.querySelector('#external')?.hidden && !document.querySelector('#external li')");
+        window
+            .eval("document.documentElement.lang = \"en\"")
+            .unwrap();
+        check("document.querySelector('#tunnels li .edit')?.textContent === 'Edit'");
+        window
+            .eval("document.querySelector('#tunnels li .edit').click()")
+            .unwrap();
+        check("document.querySelector('#tunnel-name').value === 'Home' && document.querySelector('#tunnel-token').value === '' && !document.querySelector('#tunnel-token').required");
+        window.eval("document.querySelector('#tunnel-name').value = 'Office'; document.querySelector('#tunnels form').requestSubmit()").unwrap();
+        check("document.querySelector('#tunnels li').textContent.includes('Office') && document.querySelector('#tunnel-token').required");
+        check("document.querySelector('#log-tunnel option[value=\"01234567-89ab-4cde-8123-456789abcdef\"]')?.textContent.startsWith('Office · ')");
+        window.eval("document.documentElement.lang = 'it'; document.querySelector('#tunnels li .remove').click()").unwrap();
+        check("document.querySelector('#tunnels dialog[open]')?.textContent.includes('Rimuovi dal Mac')");
+        window
+            .eval("document.querySelector('#tunnels dialog .cancel').click()")
+            .unwrap();
+        check("!document.querySelector('#tunnels dialog[open]') && document.querySelector('#tunnels li .edit').textContent === 'Modifica'");
         window.eval("window.__TAURI__.core.invoke('quit')").unwrap();
     });
     assert_eq!(app.run_return(|_, _| {}), 0);

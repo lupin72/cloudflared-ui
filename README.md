@@ -30,6 +30,12 @@ Inserisci il nome e il token di un tunnel già configurato oppure incolla il com
 
 Usa **Avvia** e **Ferma** nella riga del tunnel. **Connesso** e la durata si basano sulla conferma di almeno una connessione a Cloudflare da parte del processo avviato dall’app. La raggiungibilità del servizio di origine va verificata separatamente. **In verifica** indica una risposta incerta. **In riconnessione** indica che tutte le connessioni confermate sono cadute. Chiudendo la finestra i tunnel rimangono attivi. **Esci** arresta i processi gestiti dall’app.
 
+### Modificare o rimuovere un tunnel
+
+Con **Modifica** puoi cambiare il nome e mantenere il token lasciando vuoto il campo facoltativo. Un nuovo token deve appartenere allo stesso tunnel. L’app conserva la preferenza di avvio e riavvia il tunnel se attivo, in attesa di un tentativo o bloccato per un token rifiutato. Un tunnel fermato manualmente resta fermo.
+
+**Rimuovi dal Mac** interrompe il processo gestito, annulla i tentativi e cancella la configurazione e la credenziale locale. La risorsa su Cloudflare rimane disponibile. La cronologia segue le impostazioni dei log. Se il tunnel è attivo in un’altra sessione, fermalo da quella sessione prima di modificarlo o rimuoverlo.
+
 ### Processi esterni
 
 La finestra mostra in sola lettura i processi `cloudflared` visibili a macOS. Il PID identifica il processo locale. La sua presenza da sola non conferma una connessione a Cloudflare. L’app non legge gli argomenti o l’ambiente dei processi esterni e non richiede privilegi aggiuntivi.

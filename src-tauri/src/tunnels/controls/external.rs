@@ -137,7 +137,7 @@ fn read_stamp(dir: &Path, id: &str) -> Option<Identity> {
 
 // Keep the same inode locked from the start request until the child is reaped.
 // A record left after a crash only counts while that exact child is alive.
-pub(super) struct Registration(File);
+pub(in crate::tunnels) struct Registration(File);
 
 impl Registration {
     pub(super) fn reserve(dir: &Path, id: &str) -> Result<Self, &'static str> {
