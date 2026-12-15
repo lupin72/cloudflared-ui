@@ -276,6 +276,30 @@ fn unknown_external_is_read_only_and_does_not_block_start() {
 }
 
 #[test]
+fn restore_skips_external_tunnel_and_starts_next_selection() {
+    let owner = Session::new("read -r secret\nexec /bin/sleep 120");
+    let other = Session::open(
+        "read -r secret\nexec /bin/sleep 120",
+        Some(owner._dir.path()),
+    );
+    add_second(&other);
+    for id in [ID, OTHER] {
+        crate::tunnels::startup::set_auto_start(other._app.state(), id.into(), true).unwrap();
+    }
+    owner.action("start_tunnel").unwrap();
+    owner.event("starting");
+    crate::tunnels::startup::restore(other._app.handle());
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    other.call("stop_all", json!({})).unwrap();
+    assert_eq!(other.action("start_tunnel"), Err(json!("external")));
+    owner.action("stop_tunnel").unwrap();
+    owner.event("stopped");
+}
+
+#[test]
 fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");

@@ -22,9 +22,7 @@ fn main() {
     static PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let path = dir.path().join("cloudflared");
     std::fs::copy("/bin/sleep", &path).unwrap();
-    let mut child = std::process::Command::new(path).arg("120").spawn().unwrap();
-    PID.set(child.id()).unwrap();
-    let app = cloudflared_ui::builder_with_processes(|| vec![*PID.get().unwrap()])
+    let app = cloudflared_ui::builder_with_processes(|| PID.get().copied().into_iter().collect())
         .on_page_load(move |_, page| {
             if matches!(page.event(), PageLoadEvent::Finished) {
                 ready.send(()).unwrap();
@@ -89,6 +87,11 @@ fn main() {
         window.eval("document.documentElement.lang = 'en'").unwrap();
         check("document.querySelector('label[for=start-now]')?.textContent === 'Start now'");
         check("document.querySelector('#external h3')?.textContent === 'External processes (read-only)'");
+        let mut child = std::process::Command::new(path).arg("120").spawn().unwrap();
+        PID.set(child.id()).unwrap();
+        window
+            .eval("window.dispatchEvent(new Event('focus'))")
+            .unwrap();
         check(&format!("document.querySelector('#external li')?.textContent.includes('PID {}') && !document.querySelector('#external button')", child.id()));
         check(
             "document.querySelector('#external li')?.textContent.includes('Unidentified tunnel')",
