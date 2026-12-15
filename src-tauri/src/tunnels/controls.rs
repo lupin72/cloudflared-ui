@@ -124,7 +124,7 @@ pub(crate) fn start_tunnel<R: Runtime>(
     {
         return Err("busy");
     }
-    launch(app, &mut processes, id);
+    launch(app, &mut processes, id, None);
     Ok(())
 }
 
@@ -139,11 +139,16 @@ pub(super) fn restart_if_running<R: Runtime>(
         .is_some_and(|entry| entry.state != "error")
     {
         processes.detach(&app, &id);
-        launch(app, processes, id);
+        launch(app, processes, id, None);
     }
 }
 
-pub(super) fn launch<R: Runtime>(app: AppHandle<R>, processes: &mut Processes, id: String) {
+pub(super) fn launch<R: Runtime>(
+    app: AppHandle<R>,
+    processes: &mut Processes,
+    id: String,
+    recovery_token: Option<Vec<u8>>,
+) {
     processes.generation += 1;
     let generation = processes.generation;
     processes.entries.insert(
@@ -158,7 +163,7 @@ pub(super) fn launch<R: Runtime>(app: AppHandle<R>, processes: &mut Processes, i
     processes.notify(&app, &id);
     thread::spawn(move || {
         let store = app.state::<Store>();
-        let prepared = prepare(&store, &app.state::<Bundle>(), &id);
+        let prepared = prepare(&store, &app.state::<Bundle>(), &id, recovery_token);
         let mut processes = store.processes.lock().unwrap();
         let Some(entry) = processes
             .entries
@@ -261,9 +266,13 @@ fn prepare(
     store: &Store,
     bundle: &Bundle,
     id: &str,
+    recovery_token: Option<Vec<u8>>,
 ) -> Result<(Command, tempfile::TempDir, Vec<u8>), ()> {
     let (path, _) = bundle.verified().map_err(|_| ())?;
-    let token = store.credentials.get(id)?;
+    let token = match recovery_token {
+        Some(token) => token,
+        None => store.credentials.get(id)?,
+    };
     let raw = std::str::from_utf8(&token).map_err(|_| ())?;
     if !parse_token(raw).is_some_and(|(value, key)| key == id && raw == value) {
         return Err(());

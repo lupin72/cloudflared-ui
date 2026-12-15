@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::AtomicBool;
 
 fn rotated() -> String {
     STANDARD.encode(
@@ -28,6 +29,7 @@ fn rotation_restarts_a_starting_tunnel_with_the_new_secret() {
 struct Fault {
     keys: Memory,
     disk: Option<PathBuf>,
+    locked: AtomicBool,
 }
 
 impl Fault {
@@ -40,6 +42,9 @@ impl Fault {
 
 impl Credentials for Fault {
     fn get(&self, id: &str) -> Result<Vec<u8>, ()> {
+        if self.locked.load(Ordering::Relaxed) {
+            return Err(());
+        }
         self.keys.get(id)
     }
     fn add(&self, id: &str, value: &str) -> Result<(), ()> {
@@ -57,6 +62,7 @@ impl Credentials for Fault {
     }
     fn remove(&self, id: &str) -> Result<(), ()> {
         if self.disk.is_none() {
+            self.locked.store(true, Ordering::Relaxed);
             return Err(());
         }
         self.keys.remove(id)?;
@@ -72,6 +78,7 @@ fn failed_rotation_keeps_original_name_and_working_token() {
     for disk in [false, true] {
         let fault = Fault {
             keys: s.keys.clone(),
+            locked: AtomicBool::new(false),
             disk: disk.then(|| path.clone()),
         };
         let result = invoke(
@@ -127,6 +134,7 @@ fn failed_removal_recovers_the_active_tunnel() {
     for disk in [false, true] {
         let (s, respond) = ready_session_with_credentials(&token(), |keys, path| Fault {
             keys,
+            locked: AtomicBool::new(false),
             disk: disk.then_some(path),
         });
         s.action("start_tunnel").unwrap();
@@ -142,6 +150,10 @@ fn failed_removal_recovers_the_active_tunnel() {
         } else {
             assert_eq!(result, Err(json!("keychain")));
         }
+        assert_eq!(
+            invoke(&s._dir, s.keys.clone(), "list_tunnels", json!({})),
+            Ok(json!([{"id":ID,"name":"Synthetic","autoStart":false}]))
+        );
         s.event("stopped");
         s.event("starting");
         respond(ID, 1);
