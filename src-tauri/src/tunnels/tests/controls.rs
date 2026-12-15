@@ -313,3 +313,22 @@ fn quit_cancels_pending_retry() {
     assert!(s.events.recv_timeout(Duration::from_millis(250)).is_err());
     assert_eq!(s.action("start_tunnel"), Err(json!("exiting")));
 }
+
+#[test]
+fn registration_before_first_probe_supersedes_rejection_without_claiming_readiness() {
+    let s = Session::new(
+        r#"
+        read -r secret
+        echo '{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}' >&2
+        echo '{"message":"Registered tunnel connection","connIndex":0}' >&2
+        exit 1
+        "#,
+    );
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":ID,"state":"retrying","seconds":0,"retryIn":1})
+    );
+    s.action("stop_tunnel").unwrap();
+}

@@ -131,6 +131,10 @@ fn drain(
                 };
                 if super::retry::rejected(&message, error.as_deref()) {
                     endpoint.lock().unwrap().rejected = true;
+                } else if message == "Registered tunnel connection" {
+                    // Registration supersedes a prior rejection even if the child
+                    // exits before /ready can confirm a live connection.
+                    endpoint.lock().unwrap().rejected = false;
                 }
                 if let Some(id) = message
                     .strip_prefix("Generated Connector ID: ")
