@@ -201,7 +201,7 @@ fn copy_and_export_share_only_matching_safe_events() {
             echo 'ERR excluded tunnel'
         else
             echo 'INF excluded level'
-            echo "ERR caffè $credential Authorization: Bearer synthetic-secret"
+            printf 'ERR caffè %s %s Authorization: Bearer synthetic-secret\n' "$credential" 'password="one\"synthetic-tail"'
         fi
     "#
     ));
@@ -229,7 +229,13 @@ fn copy_and_export_share_only_matching_safe_events() {
     );
     assert_eq!(exported.lines().count(), 1);
     assert!(exported.contains(ID) && exported.contains("ERR caffè [REDACTED]"));
-    for secret in ["excluded", "synthetic-secret", &token(), &other] {
+    for secret in [
+        "excluded",
+        "synthetic-secret",
+        "synthetic-tail",
+        &token(),
+        &other,
+    ] {
         assert!(!exported.contains(secret));
     }
 }

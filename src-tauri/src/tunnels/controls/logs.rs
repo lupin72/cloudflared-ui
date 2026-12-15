@@ -153,7 +153,7 @@ static HEADER: LazyLock<Regex> = LazyLock::new(|| {
 });
 static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-    r#"(?i)((?:\b{FIELD}["']?\s*[:=]\s*|--{FIELD}\s+|cloudflared\s+service\s+install\s+))(?:"[^"]*"|'[^']*'|[^\s,;&]+)"#
+    r#"(?i)((?:\b{FIELD}["']?\s*[:=]\s*|--{FIELD}\s+|cloudflared\s+service\s+install\s+))(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&]+)"#
 )).unwrap()
 });
 static ENCODED_TOKEN: LazyLock<Regex> =
