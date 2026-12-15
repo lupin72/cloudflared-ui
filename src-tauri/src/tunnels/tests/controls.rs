@@ -175,8 +175,12 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
     s.event("connected");
     respond("11111111-2222-4333-8444-555555555555", 1);
     s.event("checking");
+    s.elapsed.store(195, Ordering::Relaxed);
     respond(ID, 1);
-    s.event("connected");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":ID,"state":"connected","seconds":10})
+    );
     s.action("stop_tunnel").unwrap();
     s.event("stopped");
 }

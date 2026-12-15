@@ -110,8 +110,13 @@ pub(crate) fn add_tunnel(
 fn parse_token(token: &str) -> Option<(&str, String)> {
     #[derive(Deserialize)]
     struct Payload {
+        // Match cloudflared's case-insensitive JSON keys so serde rejects
+        // duplicates even when the second value uses a different case.
+        #[serde(alias = "A")]
         a: String,
+        #[serde(alias = "T")]
         t: String,
+        #[serde(alias = "S", alias = "ſ")]
         s: String,
     }
     let words: Vec<_> = token.split_ascii_whitespace().collect();

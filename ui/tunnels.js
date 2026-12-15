@@ -134,10 +134,11 @@
     if (submit.disabled) return;
     status = "";
     mask();
+    const start = startNow.checked;
+    startNow.disabled = toggle.disabled = true;
     submit.disabled = name.disabled = token.disabled = true;
     try {
       const tunnel = await invoke("add_tunnel", { name: name.value, token: token.value });
-      const start = startNow.checked;
       appendTunnel(tunnel);
       form.reset();
       status = "saved";
@@ -145,6 +146,7 @@
     } catch (error) {
       status = Object.hasOwn(messages.en, error) ? error : "storage";
     } finally {
+      startNow.disabled = toggle.disabled = false;
       submit.disabled = name.disabled = token.disabled = false;
       translate();
     }

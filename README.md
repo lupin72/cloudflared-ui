@@ -6,7 +6,7 @@ La prima versione prevede un DMG universale per Mac Intel e Apple Silicon, con T
 
 ## Stato del progetto
 
-La build di sviluppo include il menu e la finestra di gestione. La gestione dei tunnel e il DMG arriveranno nelle attività successive.
+La build di sviluppo include il menu e la finestra di gestione dei tunnel. Il DMG arriverà in un’attività successiva.
 
 Le specifiche e le attività sono raccolte in [GitHub Issues](https://github.com/lupin72/cloudflared-ui/issues). Evita di pubblicare token, comandi di installazione reali o log con dati personali.
 
@@ -23,6 +23,12 @@ cargo run --locked
 ```
 
 La nuvola compare nella barra dei menu. All’avvio la finestra è nascosta e l’app non mantiene un’icona nel Dock.
+
+## Avviare e fermare un tunnel
+
+Inserisci il nome e il token di un tunnel già configurato oppure incolla il comando di installazione Cloudflare nel campo del token. L’app estrae il token senza eseguire il comando e lo salva nel Portachiavi. Seleziona **Avvia subito** per connetterti dopo il salvataggio. Questa scelta vale solo per il nuovo tunnel nella sessione corrente.
+
+Usa **Avvia** e **Ferma** nella riga del tunnel. **Connesso** e la durata si basano sulla conferma di almeno una connessione a Cloudflare da parte del processo avviato dall’app. La raggiungibilità del servizio di origine va verificata separatamente. **In verifica** indica una risposta incerta. **In riconnessione** indica che tutte le connessioni confermate sono cadute. Chiudendo la finestra i tunnel rimangono attivi. **Esci** arresta i processi gestiti dall’app.
 
 ## Verifica del ciclo di vita
 

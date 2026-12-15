@@ -63,6 +63,7 @@ impl Processes {
         let seconds = self
             .entries
             .get(&id)
+            .filter(|e| e.state == "connected")
             .and_then(|e| e.since)
             .map_or(0, |t| (self.now)().duration_since(t).as_secs());
         Status { id, state, seconds }
@@ -212,7 +213,12 @@ pub(crate) fn start_tunnel<R: Runtime>(
                     None => "checking",
                 };
                 if entry.state != state {
-                    entry.since = (state == "connected").then_some(now);
+                    // An inconclusive probe cannot establish a disconnection.
+                    match ready {
+                        Some(true) => entry.since = entry.since.or(Some(now)),
+                        Some(false) => entry.since = None,
+                        None => {}
+                    }
                     entry.state = state;
                     processes.notify(&app, &id);
                 }

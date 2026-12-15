@@ -188,6 +188,10 @@ fn rejects_malformed_payloads_and_shell_text_without_echoing_input() {
         format!("$(echo {})", token()),
         "not-base64".into(),
         STANDARD.encode("not-json"),
+        // cloudflared's Go decoder also matches "T" to the tunnel ID.
+        STANDARD.encode(format!(
+            r#"{{"a":"abcdef0123456789abcdef0123456789","s":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","t":"{ID}","T":"11111111-2222-4333-8444-555555555555"}}"#
+        )),
         STANDARD.encode(json!({"t":ID}).to_string()),
         STANDARD
             .encode(json!({"a":"abcdef0123456789abcdef0123456789","t":ID,"s":"bad!"}).to_string()),
