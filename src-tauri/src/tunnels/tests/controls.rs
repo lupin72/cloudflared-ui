@@ -169,6 +169,10 @@ fn only_matching_ready_connections_start_and_preserve_elapsed_time() {
             assert!(Instant::now() < deadline, "no readiness request");
             std::thread::sleep(Duration::from_millis(10));
         };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let mut request = [0; 512];
         let n = socket.read(&mut request).unwrap();
         assert!(request[..n].starts_with(b"GET /ready HTTP/1."));

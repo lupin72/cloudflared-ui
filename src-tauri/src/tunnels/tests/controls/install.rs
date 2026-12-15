@@ -58,7 +58,26 @@ fn release(
     script: &str,
     alter: impl FnOnce(&mut Value, &mut Vec<u8>),
 ) -> (Updates, Installer) {
-    artifact(dir, format!("#!/bin/sh\n{script}\n").as_bytes(), alter)
+    let binary = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'cloudflared version 2027.1.0'; exit 0; fi\n{script}\n"
+    );
+    let (updates, mut installer) = artifact(dir, binary.as_bytes(), alter);
+    // Probe the synthetic executable before starting the tunnel trial, as on macOS.
+    installer.verify = |path, _, tag| {
+        let output = std::process::Command::new(path)
+            .env_clear()
+            .arg("--version")
+            .output()
+            .map_err(|_| "startup")?;
+        if output.status.success()
+            && output.stdout == format!("cloudflared version {tag}\n").as_bytes()
+        {
+            Ok(())
+        } else {
+            Err("startup")
+        }
+    };
+    (updates, installer)
 }
 
 fn artifact(
@@ -104,7 +123,6 @@ fn artifact(
             Err("network")
         }
     });
-    installer.verify = |_, _, _| Ok(());
     (updates, installer)
 }
 
@@ -117,11 +135,17 @@ fn restarts_only_confirmed_processes_and_can_restore_offline() {
     let s = Session::new(HEALTHY);
     s.action("start_tunnel").unwrap();
     s.event("starting");
+    let (tx, changes) = mpsc::channel();
+    s._app.listen("cloudflared-changed", move |event| {
+        tx.send(event.payload().to_owned()).unwrap();
+    });
     change(&s, true, &[ID]).unwrap();
+    assert_eq!(changes.try_recv().unwrap(), r#""2027.1.0""#);
     assert_eq!(plan(&s)["previous"], "2026.12.0");
     assert_eq!(plan(&s)["running"][0]["version"], "2027.1.0");
     let rollback = json!({"target":"2026.12.0","rollback":true,"confirmed":true,"interrupt":[ID]});
     s.call("change_cloudflared", rollback).unwrap();
+    assert_eq!(changes.try_recv().unwrap(), r#""2026.12.0""#);
     assert_eq!(plan(&s)["running"][0]["version"], "2026.12.0");
     assert_eq!(
         s.call("cloudflared_version", json!({})),
@@ -242,9 +266,7 @@ fn rejects_unsigned_native_and_wrong_architecture_executables() {
             let mut binary = [0; 32];
             binary[..16]
                 .copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe, cpu, 0, 0, 1, 3, 0, 0, 0, 2, 0, 0, 0]);
-            let (updates, mut installer) = artifact(dir, &binary, |_, _| {});
-            installer.verify = Installer::native(dir.into(), "amd64").verify;
-            (updates, installer)
+            artifact(dir, &binary, |_, _| {})
         });
         assert_eq!(change(&s, true, &[]), Err(json!(error)));
         assert_eq!(
