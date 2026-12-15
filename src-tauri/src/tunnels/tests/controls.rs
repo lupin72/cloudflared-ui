@@ -1,7 +1,7 @@
 use super::*;
 use crate::tunnels::controls::*;
 use std::{fs, os::unix::fs::PermissionsExt, sync::mpsc, time::Duration};
-use tauri::{Listener, WebviewWindow};
+use tauri::{Listener, Manager, WebviewWindow};
 
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -18,11 +18,15 @@ struct Session {
 
 impl Session {
     fn new(script: &str) -> Self {
-        Self::with_credentials(script, |keys, _| keys)
+        Self::open(script, None)
+    }
+    fn open(script: &str, data: Option<&std::path::Path>) -> Self {
+        Self::with_credentials(script, data, |keys, _| keys)
     }
 
     fn with_credentials<C: Credentials>(
         script: &str,
+        data: Option<&std::path::Path>,
         credentials: impl FnOnce(Memory, PathBuf) -> C,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -45,8 +49,11 @@ impl Session {
         let elapsed = Arc::new(AtomicU64::default());
         let keys = Memory::default();
         let store = Store::new(
-            dir.path().into(),
-            credentials(keys.clone(), dir.path().join("tunnels.json")),
+            data.unwrap_or(dir.path()).into(),
+            credentials(
+                keys.clone(),
+                data.unwrap_or(dir.path()).join("tunnels.json"),
+            ),
         );
         let clock = elapsed.clone();
         let base = std::time::Instant::now();
@@ -56,6 +63,7 @@ impl Session {
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
+                external::external_processes,
                 add_tunnel,
                 crate::tunnels::changes::edit_tunnel,
                 crate::tunnels::changes::remove_tunnel,
@@ -63,6 +71,9 @@ impl Session {
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
+                crate::tunnels::quick::start_all,
+                crate::tunnels::quick::quick_status,
+                crate::tunnels::quick::stop_all,
                 quit
             ])
             .build(mock_context(noop_assets()))
@@ -82,8 +93,10 @@ impl Session {
             _app: app,
             _dir: dir,
         };
-        s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
-            .unwrap();
+        if data.is_none() {
+            s.call("add_tunnel", json!({"name":"Synthetic","token":token()}))
+                .unwrap();
+        }
         s
     }
     fn call(&self, cmd: &str, body: Value) -> Result<Value, Value> {
@@ -165,6 +178,7 @@ fn ready_session_with_credentials<C: Credentials>(
  "#,
             expected
         ),
+        None,
         credentials,
     );
     let respond = move |connector: &str, count: u32| {
@@ -176,6 +190,10 @@ fn ready_session_with_credentials<C: Credentials>(
             assert!(Instant::now() < deadline, "no readiness request");
             std::thread::sleep(Duration::from_millis(10));
         };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
         let mut request = [0; 512];
         let n = socket.read(&mut request).unwrap();
         assert!(request[..n].starts_with(b"GET /ready HTTP/1."));
@@ -245,3 +263,217 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
 
 mod changes;
 mod logs;
+#[test]
+fn unknown_external_is_read_only_and_does_not_block_start() {
+    let s = Session::new("exec /bin/sleep 30");
+    let path = s._dir.path().join("synthetic").join("cloudflared");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::copy("/bin/sleep", &path).unwrap();
+    let mut child = std::process::Command::new(path).arg("30").spawn().unwrap();
+    let pid = child.id();
+    s._app.state::<Store>().processes.lock().unwrap().pids = Box::new(move || vec![pid]);
+    let list = || s.call("external_processes", json!({})).unwrap();
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    s.event("stopped");
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    s.call("quit", json!({})).unwrap();
+    assert_eq!(list(), json!([{"pid":pid,"id":null}]));
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(list(), json!([]));
+}
+
+#[test]
+fn another_session_recognizes_the_same_live_tunnel_and_cannot_control_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let owner = Session::new(&format!(
+        "read -r secret\necho $$ > '{}'\nexec /bin/sleep 120",
+        pid_file.display()
+    ));
+    let other = Session::open(
+        "read -r secret\necho ready\nexec /bin/sleep 120",
+        Some(owner._dir.path()),
+    );
+    add_second(&other);
+    let (tx, changes) = mpsc::channel();
+    other.window.listen_any("tunnels-changed", move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+    external::watch(other._app.handle().clone());
+    owner.action("start_tunnel").unwrap();
+    owner.event("starting");
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let pid: u32 = loop {
+        if let Ok(value) = fs::read_to_string(&pid_file) {
+            if let Ok(pid) = value.trim().parse() {
+                break pid;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    for session in [&owner, &other] {
+        session._app.state::<Store>().processes.lock().unwrap().pids = Box::new(move || vec![pid]);
+    }
+    let list = |s: &Session| s.call("external_processes", json!({})).unwrap();
+    // During exec macOS may temporarily deny process metadata.
+    while list(&other) == json!([]) {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        changes.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "null"
+    );
+    assert_eq!(list(&owner), json!([]));
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "external"
+    );
+    assert_eq!(other.action("start_tunnel"), Err(json!("external")));
+    let (tx, results) = mpsc::channel();
+    other
+        .window
+        .listen_any("tunnel-control-result", move |event| {
+            tx.send(event.payload().to_owned()).unwrap();
+        });
+    let (tx, logs) = mpsc::channel();
+    other.window.listen_any("tunnel-log", move |event| {
+        tx.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    assert_eq!(other.call("start_all", json!({})), Ok(json!([])));
+    assert_eq!(results.recv_timeout(Duration::from_secs(5)).unwrap(), "[]");
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
+    assert_eq!(other.action("stop_tunnel"), Err(json!("stopped")));
+    assert_eq!(other.call("stop_all", json!({})), Ok(json!([])));
+    assert_eq!(
+        other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    other.call("start_all", json!({})).unwrap();
+    assert_eq!(
+        logs.recv_timeout(Duration::from_secs(30)).unwrap()["id"],
+        OTHER
+    );
+    other.call("quit", json!({})).unwrap();
+    for state in ["starting", "stopped"] {
+        assert_eq!(
+            other.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            json!({"id":OTHER,"state":state,"seconds":0})
+        );
+    }
+    assert_eq!(list(&other), json!([{"pid":pid,"id":ID}]));
+    owner.action("stop_tunnel").unwrap();
+    owner.event("stopped");
+    assert_eq!(list(&other), json!([]));
+    assert_eq!(
+        other.call("quick_status", json!({})).unwrap()["tunnels"][0]["state"],
+        "stopped"
+    );
+}
+
+#[test]
+fn repeated_global_controls_preserve_active_tunnels_and_skip_stopped_ones() {
+    let s = Session::new("exec /bin/sleep 30");
+    add_second(&s);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    for _ in 0..2 {
+        assert_eq!(s.call("start_all", json!({})), Ok(json!([])));
+    }
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    s.call("stop_tunnel", json!({"id":OTHER})).unwrap();
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    for _ in 0..2 {
+        assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    }
+    s.event("stopped");
+    assert!(s.events.try_recv().is_err());
+}
+
+const OTHER: &str = "11111111-2222-4333-8444-555555555555";
+fn add_second(s: &Session) {
+    let raw = String::from_utf8(STANDARD.decode(token()).unwrap()).unwrap();
+    s.call(
+        "add_tunnel",
+        json!({"name":"Second","token":STANDARD.encode(raw.replace(ID, OTHER))}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn failed_start_is_visible_alongside_the_other_managed_tunnel() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        test "$secret" = '{}' && exit 1
+        exec /bin/sleep 30
+    "#,
+        token()
+    ));
+    add_second(&s);
+    s.call("start_all", json!({})).unwrap();
+    for _ in 0..3 {
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    assert_eq!(
+        s.call("quick_status", json!({})),
+        Ok(json!({
+            "connected":0,"errors":1,
+            "tunnels":[
+                {"id":ID,"name":"Synthetic","state":"error"},
+                {"id":OTHER,"name":"Second","state":"starting"}
+            ]
+        }))
+    );
+    s.call("stop_all", json!({})).unwrap();
+}
+
+#[test]
+fn adding_a_stopped_tunnel_invalidates_the_menu_without_sending_credentials() {
+    let s = Session::new("exit 1");
+    let (tx, rx) = mpsc::channel();
+    s.window.listen_any("tunnels-changed", move |event| {
+        tx.send(event.payload().to_owned()).unwrap();
+    });
+    add_second(&s);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "null");
+}
+
+#[test]
+fn rejected_global_starts_report_each_failed_id_to_the_menu() {
+    let s = Session::new("exit 1");
+    add_second(&s);
+    s.call("quit", json!({})).unwrap();
+    let (tx, rx) = mpsc::channel();
+    s.window.listen_any("tunnel-control-result", move |event| {
+        tx.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    assert_eq!(s.call("start_all", json!({})), Ok(json!([ID, OTHER])));
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        json!([ID, OTHER])
+    );
+}

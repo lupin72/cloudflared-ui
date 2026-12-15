@@ -1,10 +1,12 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
-use tauri::State;
+use tauri::{Emitter, State};
 
 pub(crate) mod changes;
 pub(crate) mod controls;
+pub(crate) mod quick;
+pub(crate) mod startup;
 
 trait Credentials: Send + Sync + 'static {
     fn get(&self, id: &str) -> Result<Vec<u8>, ()>;
@@ -42,11 +44,13 @@ pub(crate) struct Store {
     processes: Mutex<controls::Processes>,
 }
 impl Store {
-    pub(crate) fn local(dir: PathBuf) -> Self {
-        Self::new(
+    pub(crate) fn local(dir: PathBuf, pids: fn() -> Vec<u32>) -> Self {
+        let store = Self::new(
             dir,
             Keychain("io.github.lupin72.cloudflared-ui.tunnels".into()),
-        )
+        );
+        store.processes.lock().unwrap().pids = Box::new(pids);
+        store
     }
     fn new(dir: PathBuf, credentials: impl Credentials) -> Self {
         Self {
@@ -76,10 +80,12 @@ pub(crate) fn list_tunnels(store: State<'_, Store>) -> Result<Vec<Tunnel>, &'sta
 }
 
 #[tauri::command]
-pub(crate) fn add_tunnel(
+pub(crate) fn add_tunnel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     store: State<'_, Store>,
     name: String,
     token: String,
+    auto_start: Option<bool>,
 ) -> Result<Tunnel, &'static str> {
     if name.trim().is_empty() {
         return Err("invalidName");
@@ -88,7 +94,7 @@ pub(crate) fn add_tunnel(
     let tunnel = Tunnel {
         id,
         name,
-        auto_start: false,
+        auto_start: auto_start.unwrap_or(false),
     };
 
     let _guard = store.writer.lock().map_err(|_| "storage")?;
@@ -111,6 +117,7 @@ pub(crate) fn add_tunnel(
             .map_err(|_| "cleanup")?;
         return Err("storage");
     }
+    let _ = app.emit("tunnels-changed", ());
     Ok(tunnel)
 }
 

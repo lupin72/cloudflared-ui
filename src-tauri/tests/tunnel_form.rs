@@ -24,7 +24,12 @@ fn main() {
         r#"[{"id":"01234567-89ab-4cde-8123-456789abcdef","name":"Home","autoStart":false}]"#,
     )
     .unwrap();
-    let app = cloudflared_ui::builder()
+    static PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let path = dir.path().join("cloudflared");
+    std::fs::copy("/bin/sleep", &path).unwrap();
+    let mut child = std::process::Command::new(path).arg("120").spawn().unwrap();
+    PID.set(child.id()).unwrap();
+    let app = cloudflared_ui::builder_with_processes(|| vec![*PID.get().unwrap()])
         .on_page_load(move |_, page| {
             if matches!(page.event(), PageLoadEvent::Finished) {
                 ready.send(()).unwrap();
@@ -75,11 +80,35 @@ fn main() {
             .unwrap();
         check("document.querySelector('#tunnel-token').type === 'password' && document.querySelector('#tunnels [role=status]').textContent === 'Check the token or command.'");
         check("document.querySelector('#start-now').checked && !document.querySelector('#start-now').disabled && !document.querySelector('#tunnels form button[type=button]').disabled");
+        window.eval("window.__TAURI__.core.invoke('login_enabled').then(value => window.loginEnabled = value)").unwrap();
+        check("window.loginEnabled === false");
+        check("document.querySelector('#login-warning:not([hidden])')?.textContent.includes('Login Items')");
+        check("document.querySelector('label[for=auto-start]')?.textContent === 'Auto-start' && !document.querySelector('#auto-start').checked");
         window.eval("document.querySelector('#start-now').click(); document.documentElement.lang = 'it'").unwrap();
         check("document.querySelector('#tunnels [role=status]').textContent === 'Controlla il token o il comando.'");
         check("document.querySelector('label[for=start-now]')?.textContent === 'Avvia subito' && !document.querySelector('#start-now').checked");
+        check("document.querySelector('#login-warning:not([hidden])')?.textContent.includes('Elementi login')");
+        check(
+            "document.querySelector('label[for=auto-start]')?.textContent === 'Avvio automatico'",
+        );
         window.eval("document.documentElement.lang = 'en'").unwrap();
         check("document.querySelector('label[for=start-now]')?.textContent === 'Start now'");
+        check("document.querySelector('#external h3')?.textContent === 'External processes (read-only)'");
+        check(&format!("document.querySelector('#external li')?.textContent.includes('PID {}') && !document.querySelector('#external button')", child.id()));
+        check(
+            "document.querySelector('#external li')?.textContent.includes('Unidentified tunnel')",
+        );
+        window.eval("document.documentElement.lang = 'it'").unwrap();
+        check("document.querySelector('#external h3')?.textContent === 'Processi esterni (sola lettura)' && document.querySelector('#external li')?.textContent.includes('Tunnel non identificato')");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        window
+            .eval("window.dispatchEvent(new Event('focus'))")
+            .unwrap();
+        check("document.querySelector('#external')?.hidden && !document.querySelector('#external li')");
+        window
+            .eval("document.documentElement.lang = \"en\"")
+            .unwrap();
         check("document.querySelector('#tunnels li .edit')?.textContent === 'Edit'");
         window
             .eval("document.querySelector('#tunnels li .edit').click()")

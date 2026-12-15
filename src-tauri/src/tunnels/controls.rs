@@ -1,3 +1,4 @@
+pub(crate) mod external;
 mod logs;
 mod readiness;
 use super::{list_tunnels, parse_token, Store};
@@ -17,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub(super) struct Processes {
     pub(super) now: Box<dyn Fn() -> Instant + Send + Sync>,
+    pub(super) pids: Box<dyn Fn() -> Vec<u32> + Send + Sync>,
     exiting: bool,
     entries: HashMap<String, Entry>,
     generation: u64,
@@ -25,6 +27,7 @@ pub(super) struct Processes {
 impl Default for Processes {
     fn default() -> Self {
         Self {
+            pids: Box::new(Vec::new),
             exiting: false,
             entries: HashMap::new(),
             generation: 0,
@@ -36,6 +39,7 @@ struct Entry {
     since: Option<Instant>,
     generation: u64,
     child: Option<Managed>,
+    registration: Option<external::Registration>,
     state: &'static str,
 }
 
@@ -54,12 +58,12 @@ impl Drop for Managed {
 #[derive(Clone, Serialize)]
 pub(crate) struct Status {
     id: String,
-    state: &'static str,
+    pub(super) state: &'static str,
     seconds: u64,
 }
 
 impl Processes {
-    fn status(&self, id: String) -> Status {
+    pub(super) fn status(&self, id: String) -> Status {
         let state = self.entries.get(&id).map_or("stopped", |e| e.state);
         let seconds = self
             .entries
@@ -69,12 +73,15 @@ impl Processes {
             .map_or(0, |t| (self.now)().duration_since(t).as_secs());
         Status { id, state, seconds }
     }
-    pub(super) fn detach(&mut self, app: &AppHandle<impl Runtime>, id: &str) -> Option<bool> {
+    pub(super) fn detach(
+        &mut self,
+        app: &AppHandle<impl Runtime>,
+        id: &str,
+    ) -> Option<external::Registration> {
         let entry = self.entries.remove(id)?;
-        let running = entry.state != "error";
-        drop(entry);
+        drop(entry.child);
         self.notify(app, id);
-        Some(running)
+        entry.registration
     }
 
     fn notify(&self, app: &AppHandle<impl Runtime>, id: &str) {
@@ -99,7 +106,10 @@ pub(crate) fn stop_tunnel<R: Runtime>(
     id: String,
 ) -> Result<(), &'static str> {
     let mut processes = store.processes.lock().unwrap();
-    processes.detach(&app, &id).ok_or("stopped")?;
+    if !processes.entries.contains_key(&id) {
+        return Err("stopped");
+    }
+    processes.detach(&app, &id);
     Ok(())
 }
 
@@ -124,7 +134,8 @@ pub(crate) fn start_tunnel<R: Runtime>(
     {
         return Err("busy");
     }
-    launch(app, &mut processes, id, None);
+    let registration = external::Registration::reserve(&store.dir, &id)?;
+    launch(app, &mut processes, id, registration, None);
     Ok(())
 }
 
@@ -138,8 +149,9 @@ pub(super) fn restart_if_running<R: Runtime>(
         .get(&id)
         .is_some_and(|entry| entry.state != "error")
     {
-        processes.detach(&app, &id);
-        launch(app, processes, id, None);
+        if let Some(registration) = processes.detach(&app, &id) {
+            launch(app, processes, id, registration, None);
+        }
     }
 }
 
@@ -147,6 +159,7 @@ pub(super) fn launch<R: Runtime>(
     app: AppHandle<R>,
     processes: &mut Processes,
     id: String,
+    registration: external::Registration,
     recovery_token: Option<Vec<u8>>,
 ) {
     processes.generation += 1;
@@ -157,6 +170,7 @@ pub(super) fn launch<R: Runtime>(
             generation,
             since: None,
             child: None,
+            registration: Some(registration),
             state: "starting",
         },
     );
@@ -180,6 +194,11 @@ pub(super) fn launch<R: Runtime>(
             };
             let output = logs::Output::new(app.clone(), id.clone(), &token)?;
             let endpoint = readiness::Endpoint::watch(&mut managed.child, output)?;
+            entry
+                .registration
+                .as_mut()
+                .unwrap()
+                .publish(managed.child.id())?;
             let mut stdin = managed.child.stdin.take().unwrap();
             thread::Builder::new()
                 .spawn(move || {
@@ -189,6 +208,7 @@ pub(super) fn launch<R: Runtime>(
             Ok((managed, endpoint))
         });
         let Ok((managed, endpoint)) = result else {
+            entry.registration.take();
             entry.state = "error";
             processes.notify(&app, &id);
             return;
@@ -227,6 +247,7 @@ pub(super) fn launch<R: Runtime>(
                     _ => {
                         entry.since = None;
                         entry.child.take();
+                        entry.registration.take();
                         entry.state = "error";
                         processes.notify(&app, &id);
                         return;
@@ -236,6 +257,7 @@ pub(super) fn launch<R: Runtime>(
             if !matches!(entry.child.as_mut().unwrap().child.try_wait(), Ok(None)) {
                 entry.since = None;
                 entry.child.take();
+                entry.registration.take();
                 entry.state = "error";
                 processes.notify(&app, &id);
                 return;

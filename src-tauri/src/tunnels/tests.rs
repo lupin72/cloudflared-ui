@@ -52,6 +52,7 @@ fn invoke(
             super::changes::edit_tunnel,
             super::changes::remove_tunnel,
             list_tunnels,
+            super::startup::set_auto_start,
             super::controls::tunnel_status
         ])
         .build(mock_context(noop_assets()))
@@ -59,8 +60,12 @@ fn invoke(
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
+    ipc(&window, cmd, body)
+}
+
+fn ipc(window: &tauri::WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
-        &window,
+        window,
         InvokeRequest {
             cmd: cmd.into(),
             callback: CallbackFn(0),
@@ -275,3 +280,5 @@ fn saved_tunnel_is_stopped_until_explicit_start() {
 
 mod changes;
 mod controls;
+
+mod startup;

@@ -17,7 +17,7 @@ pub enum Preference {
 #[derive(Clone, Copy, Serialize)]
 pub struct Language {
     preference: Preference,
-    locale: &'static str,
+    pub(crate) locale: &'static str,
 }
 
 impl Language {

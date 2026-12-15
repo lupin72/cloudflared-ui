@@ -69,7 +69,7 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
     let mut processes = store.processes.lock().unwrap();
     let old = store.credentials.get(&id).map_err(|_| "keychain")?;
     let original = std::str::from_utf8(&old).map_err(|_| "keychain")?;
-    let running = processes.detach(&app, &id).unwrap_or(false);
+    let running = processes.detach(&app, &id);
     let error = if store.credentials.remove(&id).is_err() {
         "keychain"
     } else if file.persist(store.dir.join("tunnels.json")).is_err() {
@@ -81,9 +81,9 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
     } else {
         return Ok(());
     };
-    if running {
+    if let Some(registration) = running {
         // A denied deletion may leave the Keychain locked. Reuse the preflight read.
-        super::controls::launch(app, &mut processes, id, Some(old));
+        super::controls::launch(app, &mut processes, id, registration, Some(old));
     }
     Err(error)
 }
