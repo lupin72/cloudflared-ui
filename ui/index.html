@@ -28,6 +28,7 @@
 
       <section id="tunnels" aria-labelledby="tunnel-title">
         <h2 id="tunnel-title"></h2>
+        <p id="login-warning" role="alert" hidden></p>
         <ul></ul>
         <form autocomplete="off">
           <label for="tunnel-name"></label>
@@ -41,6 +42,8 @@
           <div class="start-now">
             <input id="start-now" type="checkbox">
             <label for="start-now"></label>
+            <input id="auto-start" type="checkbox">
+            <label for="auto-start"></label>
           </div>
           <div class="actions">
             <span role="status"></span>
