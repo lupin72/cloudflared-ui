@@ -37,11 +37,13 @@ pub(crate) struct Store {
     processes: Mutex<controls::Processes>,
 }
 impl Store {
-    pub(crate) fn local(dir: PathBuf) -> Self {
-        Self::new(
+    pub(crate) fn local(dir: PathBuf, pids: fn() -> Vec<u32>) -> Self {
+        let store = Self::new(
             dir,
             Keychain("io.github.lupin72.cloudflared-ui.tunnels".into()),
-        )
+        );
+        store.processes.lock().unwrap().pids = Box::new(pids);
+        store
     }
     fn new(dir: PathBuf, credentials: impl Credentials) -> Self {
         Self {
