@@ -3,7 +3,7 @@
   const messages = {
     it: {
       loading: "Verifica di cloudflared…",
-      version: "Versione inclusa di cloudflared",
+      version: "Versione attiva di cloudflared",
       missing: "cloudflared manca nell’app. Reinstalla l’app.",
       unsupported: "cloudflared non è compatibile con questo Mac.",
       integrity: "Il file di cloudflared è danneggiato. Reinstalla l’app.",
@@ -12,7 +12,7 @@
     },
     en: {
       loading: "Checking cloudflared…",
-      version: "Bundled cloudflared version",
+      version: "Active cloudflared version",
       missing: "cloudflared is missing. Reinstall the app.",
       unsupported: "cloudflared is incompatible with this Mac.",
       integrity: "The cloudflared file is damaged. Reinstall the app.",
@@ -31,6 +31,7 @@
 
   new MutationObserver(render).observe(document.documentElement, { attributeFilter: ["lang"] });
   render();
+  window.__TAURI__.event.listen("cloudflared-changed", ({ payload }) => { version = payload; render(); });
   window.__TAURI__.core.invoke("cloudflared_version").then(
     result => { version = result; },
     reason => { error = reason; }

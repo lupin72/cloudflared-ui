@@ -106,6 +106,16 @@
             <small id="last-check"></small>
           </div>
           <button type="button" id="check-update" data-i18n="checkUpdate" disabled>Check for updates</button>
+          <button type="button" id="install-update" hidden></button>
+          <button type="button" id="restore-update" hidden></button>
+          <span id="install-result" role="status"></span>
+          <dialog id="confirm-update" aria-labelledby="change-title">
+            <h3 id="change-title"></h3>
+            <p></p>
+            <ul></ul>
+            <button type="button" id="cancel-update" autofocus></button>
+            <button type="button" id="apply-update"></button>
+          </dialog>
         </div>
         <p data-i18n="hint">Closing this window keeps the app running. Use the cloud in the menu bar to reopen it or quit.</p>
       </section>

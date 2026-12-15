@@ -24,44 +24,56 @@ pub(super) fn wait(
     app: &AppHandle<impl Runtime>,
     id: &str,
     generation: u64,
-) -> Option<Registration> {
+) -> bool {
     loop {
         {
             let mut processes = store.processes.lock().unwrap();
+            let switching = processes.switching;
             let now = (processes.now)();
-            let entry = processes
+            let Some(entry) = processes
                 .entries
                 .get_mut(id)
-                .filter(|e| e.generation == generation)?;
+                .filter(|e| e.generation == generation)
+            else {
+                return false;
+            };
+
             let retry = &mut entry.retry;
             match retry.deadline {
                 None => {
                     entry.child.take();
                     entry.since = None;
+                    if switching {
+                        entry.state = "error";
+                        processes.notify(app, id);
+                        return false;
+                    }
+                    entry.registration.take();
                     retry.delay = (retry.delay * 2).clamp(1, 60);
                     retry.deadline = Some(now + Duration::from_secs(retry.delay));
                     entry.state = "retrying";
                     processes.notify(app, id);
                 }
-                Some(at) if now >= at => {
+                Some(at) if !switching && now >= at => {
                     retry.deadline = None;
                     // Another session may have taken ownership during backoff.
-                    let registration = match Registration::reserve(&store.dir, id) {
+                    let reserved = match Registration::reserve(&store.dir, id) {
                         Ok(registration) => {
                             entry.state = "starting";
-                            Some(registration)
+                            entry.registration = Some(registration);
+                            true
                         }
                         Err("external") => {
                             processes.entries.remove(id);
-                            None
+                            false
                         }
                         Err(_) => {
                             entry.state = "error";
-                            None
+                            false
                         }
                     };
                     processes.notify(app, id);
-                    return registration;
+                    return reserved;
                 }
                 _ => {}
             }
