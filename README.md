@@ -43,7 +43,7 @@ Per ripetere la verifica dal menu con l’app in esecuzione
 
 ## Log locali
 
-Per tutti i tunnel insieme l’app conserva fino a **sette giorni** dalla ricezione e **256 KiB** di eventi JSON Lines (UTF-8, metadati inclusi) in `history.jsonl` nella cartella dati dell’app. Quando si supera il limite escono prima le righe meno recenti. La scadenza viene applicata alla lettura e alla scrittura, inclusa la lettura alla riapertura. La rotazione può usare un secondo file temporaneo fino a 256 KiB durante la sostituzione atomica.
+In **Log in tempo reale** scegli **Storico** per consultare le righe salvate e accedere alle azioni di copia, esportazione e cancellazione. Per tutti i tunnel insieme l’app conserva fino a **sette giorni** dalla ricezione e **256 KiB** di eventi JSON Lines (UTF-8, metadati inclusi) in `history.jsonl` nella cartella dati dell’app. Quando si supera il limite escono prima le righe meno recenti. La scadenza viene applicata alla lettura e alla scrittura, inclusa la lettura alla riapertura. La rotazione può usare un secondo file temporaneo fino a 256 KiB durante la sostituzione atomica.
 
 Rust oscura le credenziali prima di inviare e salvare le righe. **Copia** ed **Esporta** usano entrambi i filtri attivi e includono l’ID del tunnel, il livello, lo stream, il testo e l’ora di ricezione in secondi Unix. L’esportazione crea un nuovo file `cloudflared-*.jsonl` in Download. Prima di condividerlo controlla comunque eventuali dati personali, nomi host e indirizzi.
 

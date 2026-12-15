@@ -113,6 +113,17 @@ fn main() {
                 &window,
                 "document.querySelector('#logs h2')?.textContent === 'Log in tempo reale'",
             );
+            expect(
+                &window,
+                "document.querySelector('#log-history')?.textContent === 'Storico'",
+            );
+            window
+                .eval("document.querySelector('#log-history').click()")
+                .unwrap();
+            expect(&window,"document.querySelector('#log-copy')?.disabled && document.querySelector('#log-export')?.disabled && document.querySelector('#log-clear')?.textContent === 'Cancella tutto'");
+            window
+                .eval("document.querySelector('#log-history').click()")
+                .unwrap();
             for (id, level, text) in [
                 ("a", "error", "First error"),
                 ("b", "warning", "Untranslated <em>warning</em>"),
@@ -178,6 +189,7 @@ fn main() {
             );
             expect_language(&window, next, expected);
             if step == "0" {
+                expect(&window,"document.querySelector('#log-history')?.textContent === 'History' && document.querySelector('#log-copy')?.textContent === 'Copy' && document.querySelector('#log-export')?.textContent === 'Export'");
                 expect(&window, "document.querySelector('#logs h2').textContent === 'Live logs' && document.querySelector('#logs li').textContent.includes('Warning') && document.querySelector('#logs code').textContent === 'Untranslated <em>warning</em>'");
                 expect(&window, "document.querySelector('#update-result').textContent.includes('network') && document.querySelector('#check-update').textContent === 'Check for updates'");
                 handle

@@ -19,3 +19,9 @@
 #logs code { display: block; white-space: pre-wrap; color: var(--text); }
 #logs [data-level="warning"] strong::before { content: "⚠ "; }
 #logs [data-level="error"] strong { color: var(--error); }
+#logs .log-heading { justify-content: space-between; margin-bottom: 8px; }
+#logs .log-heading h2 { margin: 0; }
+#logs button { font: inherit; }
+#logs #log-actions { margin-top: 10px; }
+#logs [hidden], #logs [role="status"]:empty { display: none; }
+#log-clear { margin-left: auto; color: var(--error); }
