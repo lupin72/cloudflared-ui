@@ -63,6 +63,9 @@ impl Session {
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
+                crate::tunnels::quick::start_all,
+                crate::tunnels::quick::quick_status,
+                crate::tunnels::quick::stop_all,
                 quit
             ])
             .build(mock_context(noop_assets()))
@@ -225,3 +228,93 @@ fn quit(app: tauri::AppHandle<MockRuntime>) {
 }
 
 mod logs;
+#[test]
+fn repeated_global_controls_preserve_active_tunnels_and_skip_stopped_ones() {
+    let s = Session::new("exec /bin/sleep 30");
+    add_second(&s);
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    for _ in 0..2 {
+        assert_eq!(s.call("start_all", json!({})), Ok(json!([])));
+    }
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"starting","seconds":0})
+    );
+    s.call("stop_tunnel", json!({"id":OTHER})).unwrap();
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":OTHER,"state":"stopped","seconds":0})
+    );
+    for _ in 0..2 {
+        assert_eq!(s.call("stop_all", json!({})), Ok(json!([])));
+    }
+    s.event("stopped");
+    assert!(s.events.try_recv().is_err());
+}
+
+const OTHER: &str = "11111111-2222-4333-8444-555555555555";
+fn add_second(s: &Session) {
+    let raw = String::from_utf8(STANDARD.decode(token()).unwrap()).unwrap();
+    s.call(
+        "add_tunnel",
+        json!({"name":"Second","token":STANDARD.encode(raw.replace(ID, OTHER))}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn failed_start_is_visible_alongside_the_other_managed_tunnel() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        test "$secret" = '{}' && exit 1
+        exec /bin/sleep 30
+    "#,
+        token()
+    ));
+    add_second(&s);
+    s.call("start_all", json!({})).unwrap();
+    for _ in 0..3 {
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    assert_eq!(
+        s.call("quick_status", json!({})),
+        Ok(json!({
+            "connected":0,"errors":1,
+            "tunnels":[
+                {"id":ID,"name":"Synthetic","state":"error"},
+                {"id":OTHER,"name":"Second","state":"starting"}
+            ]
+        }))
+    );
+    s.call("stop_all", json!({})).unwrap();
+}
+
+#[test]
+fn adding_a_stopped_tunnel_invalidates_the_menu_without_sending_credentials() {
+    let s = Session::new("exit 1");
+    let (tx, rx) = mpsc::channel();
+    s.window.listen_any("tunnels-changed", move |event| {
+        tx.send(event.payload().to_owned()).unwrap();
+    });
+    add_second(&s);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "null");
+}
+
+#[test]
+fn rejected_global_starts_report_each_failed_id_to_the_menu() {
+    let s = Session::new("exit 1");
+    add_second(&s);
+    s.call("quit", json!({})).unwrap();
+    let (tx, rx) = mpsc::channel();
+    s.window.listen_any("tunnel-control-result", move |event| {
+        tx.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+            .unwrap();
+    });
+    assert_eq!(s.call("start_all", json!({})), Ok(json!([ID, OTHER])));
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        json!([ID, OTHER])
+    );
+}
