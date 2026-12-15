@@ -209,3 +209,103 @@ fn another_session_cannot_change_or_remove_a_running_tunnel() {
     );
     owner.action("stop_tunnel").unwrap();
 }
+
+#[test]
+fn only_a_new_token_resumes_a_rejected_tunnel() {
+    let s = Session::new(&format!(
+        r#"
+        read -r secret
+        if test "$secret" = '{}'; then
+            echo '{{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}}' >&2
+            exit 1
+        fi
+        exec sleep 60
+    "#,
+        token()
+    ));
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    for value in [Value::Null, json!(token())] {
+        s.call("edit_tunnel", json!({"id":ID,"name":"New","token":value}))
+            .unwrap();
+        assert_eq!(
+            s.call("tunnel_status", json!({})).unwrap()[0]["state"],
+            "rejected"
+        );
+    }
+    s.call(
+        "edit_tunnel",
+        json!({"id":ID,"name":"New","token":rotated()}),
+    )
+    .unwrap();
+    assert_eq!(
+        s.call("tunnel_status", json!({})).unwrap()[0]["state"],
+        "starting"
+    );
+    s.event("stopped");
+    s.event("starting");
+    s.action("stop_tunnel").unwrap();
+}
+
+#[test]
+fn failed_removal_preserves_retry_deadline() {
+    let s = Session::with_credentials("exit 1", None, |keys, _| Fault {
+        keys,
+        locked: AtomicBool::new(false),
+        disk: None,
+    });
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    assert_eq!(s.action("remove_tunnel"), Err(json!("keychain")));
+    assert_eq!(s.call("tunnel_status", json!({})).unwrap()[0]["retryIn"], 1);
+    s.elapsed.store(1, Ordering::Relaxed);
+    s.event("starting");
+    s.event("error");
+}
+
+#[test]
+fn removing_a_rejected_tunnel_forgets_the_rejection() {
+    let s = Session::new(
+        r#"
+        cat >/dev/null
+        echo '{"message":"Register tunnel error from server side","error":"Unauthorized: Invalid tunnel secret"}' >&2
+        exit 1
+    "#,
+    );
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.event("rejected");
+    s.action("remove_tunnel").unwrap();
+    s.event("stopped");
+    s.call("add_tunnel", json!({"name":"Again","token":token()}))
+        .unwrap();
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    s.action("stop_tunnel").unwrap();
+}
+
+#[test]
+fn removing_during_backoff_cancels_the_old_session_even_after_readding() {
+    let s = Session::new("cat >/dev/null; exit 1");
+    s.action("start_tunnel").unwrap();
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap()["retryIn"],
+        1
+    );
+    s.action("remove_tunnel").unwrap();
+    s.event("stopped");
+    s.call("add_tunnel", json!({"name":"Again","token":rotated()}))
+        .unwrap();
+    s.elapsed.store(60, Ordering::Relaxed);
+    assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
+    assert_eq!(
+        s.call("tunnel_status", json!({})).unwrap()[0]["state"],
+        "stopped"
+    );
+}

@@ -35,7 +35,7 @@ pub(crate) fn edit_tunnel<R: tauri::Runtime>(
     let file = stage(&store, &tunnels)?;
     let path = store.dir.join("tunnels.json");
     let mut processes = store.processes.lock().unwrap();
-    let _reservation = processes.reserve_change(&store, &id)?;
+    let reservation = processes.reserve_change(&store, &id)?;
     if let Some(value) = replacement {
         let old = store.credentials.get(&id).map_err(|_| "keychain")?;
         store
@@ -49,7 +49,13 @@ pub(crate) fn edit_tunnel<R: tauri::Runtime>(
                 .map_err(|_| "cleanup")?;
             return Err("storage");
         }
-        super::controls::restart_if_running(app.clone(), &mut processes, id);
+        super::controls::restart_if_running(
+            app.clone(),
+            &mut processes,
+            id,
+            reservation,
+            value.as_bytes(),
+        );
     } else {
         file.persist(path).map_err(|_| "storage")?;
     }
@@ -69,10 +75,16 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
     tunnels.remove(index);
     let file = stage(&store, &tunnels)?;
     let mut processes = store.processes.lock().unwrap();
-    let _reservation = processes.reserve_change(&store, &id)?;
+    let reservation = processes.reserve_change(&store, &id)?;
     let old = store.credentials.get(&id).map_err(|_| "keychain")?;
     let original = std::str::from_utf8(&old).map_err(|_| "keychain")?;
-    let running = processes.detach(&app, &id);
+    // Only a live or starting process must stop before deleting the credential.
+    // Keep an idle session intact until commit so rollback preserves its timer.
+    let running = if reservation.is_none() {
+        processes.detach(&app, &id)
+    } else {
+        None
+    };
     let error = if store.credentials.remove(&id).is_err() {
         "keychain"
     } else if file.persist(store.dir.join("tunnels.json")).is_err() {
@@ -82,6 +94,7 @@ pub(crate) fn remove_tunnel<R: tauri::Runtime>(
             .map_err(|_| "cleanup")?;
         "storage"
     } else {
+        processes.detach(&app, &id);
         let _ = app.emit("tunnels-changed", ());
         return Ok(());
     };

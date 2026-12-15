@@ -54,6 +54,10 @@ fn builder_with_releases(
         )
         .setup(move |app| {
             app.manage(tunnels::Store::local(app.path().app_data_dir()?, pids));
+            app.manage(tunnels::controls::logs::Destinations {
+                downloads: app.path().download_dir().ok(),
+                clipboard: Box::new(tunnels::controls::logs::copy_text),
+            });
             app.set_activation_policy(ActivationPolicy::Accessory);
             app.manage(cloudflared::Bundle::native(
                 app.path().resource_dir().unwrap_or_default(),
@@ -102,6 +106,9 @@ fn builder_with_releases(
             tunnels::add_tunnel,
             tunnels::changes::edit_tunnel,
             tunnels::changes::remove_tunnel,
+            tunnels::controls::logs::log_history,
+            tunnels::controls::logs::clear_logs,
+            tunnels::controls::logs::share_logs,
             tunnels::controls::external::external_processes,
             tunnels::startup::set_auto_start,
             tunnels::controls::tunnel_status,

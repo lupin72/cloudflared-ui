@@ -42,6 +42,8 @@ pub(crate) struct Store {
     credentials: Box<dyn Credentials>,
     writer: Mutex<()>,
     processes: Mutex<controls::Processes>,
+    history: Mutex<Option<controls::logs::History>>,
+    log_time: Box<dyn Fn() -> u64 + Send + Sync>,
 }
 impl Store {
     pub(crate) fn local(dir: PathBuf, pids: fn() -> Vec<u32>) -> Self {
@@ -58,6 +60,13 @@ impl Store {
             credentials: Box::new(credentials),
             writer: Mutex::new(()),
             processes: Mutex::default(),
+            history: Mutex::default(),
+            log_time: Box::new(|| {
+                std::time::UNIX_EPOCH
+                    .elapsed()
+                    .unwrap_or_default()
+                    .as_secs()
+            }),
         }
     }
 }

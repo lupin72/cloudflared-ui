@@ -14,24 +14,33 @@ use uuid::Uuid;
 pub(super) struct Endpoint {
     connector: Option<Uuid>,
     port: Option<u16>,
+    pub rejected: bool,
+}
+
+pub(super) struct Watch {
+    pub endpoint: Arc<Mutex<Endpoint>>,
+    pub readers: [thread::JoinHandle<()>; 2],
 }
 
 impl Endpoint {
-    pub fn watch(child: &mut Child, output: Output) -> Result<Arc<Mutex<Self>>, ()> {
+    pub fn watch(child: &mut Child, output: Output) -> Result<Watch, ()> {
         let endpoint = Arc::new(Mutex::new(Self::default()));
-        drain(
+        let stdout = drain(
             child.stdout.take().unwrap(),
             endpoint.clone(),
             output.clone(),
             "stdout",
         )?;
-        drain(
+        let stderr = drain(
             child.stderr.take().unwrap(),
             endpoint.clone(),
             output,
             "stderr",
         )?;
-        Ok(endpoint)
+        Ok(Watch {
+            endpoint,
+            readers: [stdout, stderr],
+        })
     }
 
     pub fn complete(self) -> bool {
@@ -91,7 +100,7 @@ fn drain(
     endpoint: Arc<Mutex<Endpoint>>,
     output: Output,
     stream: &'static str,
-) -> Result<(), ()> {
+) -> Result<thread::JoinHandle<()>, ()> {
     thread::Builder::new()
         .spawn(move || {
             let mut reader = BufReader::new(pipe);
@@ -115,10 +124,18 @@ fn drain(
                 #[derive(Deserialize)]
                 struct Log {
                     message: String,
+                    error: Option<String>,
                 }
-                let Ok(Log { message }) = serde_json::from_slice(&line) else {
+                let Ok(Log { message, error }) = serde_json::from_slice(&line) else {
                     continue;
                 };
+                if super::retry::rejected(&message, error.as_deref()) {
+                    endpoint.lock().unwrap().rejected = true;
+                } else if message == "Registered tunnel connection" {
+                    // Registration supersedes a prior rejection even if the child
+                    // exits before /ready can confirm a live connection.
+                    endpoint.lock().unwrap().rejected = false;
+                }
                 if let Some(id) = message
                     .strip_prefix("Generated Connector ID: ")
                     .and_then(|v| Uuid::parse_str(v).ok())
@@ -136,6 +153,5 @@ fn drain(
                 }
             }
         })
-        .map(|_| ())
         .map_err(|_| ())
 }

@@ -66,7 +66,10 @@
       </section>
 
       <section id="logs" aria-labelledby="logs-title">
-        <h2 id="logs-title"></h2>
+        <div class="log-heading">
+          <h2 id="logs-title"></h2>
+          <button type="button" id="log-history"></button>
+        </div>
         <div>
           <label for="log-tunnel">Tunnel</label>
           <select id="log-tunnel"><option value=""></option></select>
@@ -78,7 +81,14 @@
             <option value="error"></option>
           </select>
         </div>
+        <div id="log-actions" hidden>
+          <button type="button" id="log-copy" disabled></button>
+          <button type="button" id="log-export" disabled></button>
+          <button type="button" id="log-clear" disabled></button>
+          <button type="button" id="log-cancel" hidden></button>
+        </div>
         <p></p>
+        <p role="status"></p>
         <ol role="log" tabindex="0" aria-labelledby="logs-title"></ol>
       </section>
 

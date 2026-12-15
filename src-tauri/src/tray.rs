@@ -98,10 +98,12 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
         Ok(status) => {
             let rejected = app.state::<Rejected>().0.lock().unwrap().clone();
             let count = status.tunnels.len();
-            let pending = status
-                .tunnels
-                .iter()
-                .any(|t| matches!(t.state, "starting" | "checking" | "reconnecting"));
+            let pending = status.tunnels.iter().any(|t| {
+                matches!(
+                    t.state,
+                    "starting" | "checking" | "reconnecting" | "retrying"
+                )
+            });
             let marker = if status.errors > 0 || !rejected.is_empty() {
                 " !"
             } else if pending {
@@ -145,11 +147,12 @@ fn refresh(app: &AppHandle) -> tauri::Result<()> {
                     "starting" => text("In avvio", "Starting"),
                     "connected" => text("Connesso", "Connected"),
                     "checking" => text("In verifica", "Checking connection"),
-                    "reconnecting" => text("In riconnessione", "Reconnecting"),
+                    "rejected" => text("Token rifiutato", "Token rejected"),
+                    "reconnecting" | "retrying" => text("In riconnessione", "Reconnecting"),
                     "error" => text("Errore", "Error"),
                     _ => continue,
                 };
-                let (action, verb) = if matches!(row.state, "stopped" | "error") {
+                let (action, verb) = if matches!(row.state, "stopped" | "error" | "rejected") {
                     can_start = true;
                     ("start", text("Avvia", "Start"))
                 } else {

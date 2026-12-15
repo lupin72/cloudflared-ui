@@ -29,6 +29,7 @@
       login: "Avvio al login non attivo. Verifica Cloudflared UI in Impostazioni di Sistema → Generali → Elementi login.",
       automatic: "Avvio automatico", startNow: "Avvia subito", start: "Avvia", stop: "Ferma", stopped: "Fermo",
       starting: "In avvio", checking: "In verifica", connected: "Connesso", reconnecting: "In riconnessione",
+      retrying: "Nuovo tentativo tra", rejected: "Token rifiutato. Sostituiscilo per riprovare.",
       error: "Errore di avvio o connessione", unknown: "Stato non disponibile",
       title: "Tunnel", name: "Nome", token: "Token o comando di installazione Cloudflare",
       show: "Mostra", hide: "Nascondi", add: "Aggiungi tunnel", saved: "Tunnel salvato.",
@@ -48,6 +49,7 @@
       login: "Launch at login is off. Check Cloudflared UI in System Settings → General → Login Items.",
       automatic: "Auto-start", startNow: "Start now", start: "Start", stop: "Stop", stopped: "Stopped",
       starting: "Starting", checking: "Checking connection", connected: "Connected", reconnecting: "Reconnecting",
+      retrying: "Retrying in", rejected: "Token rejected. Replace it to retry.",
       error: "Start or connection failed", unknown: "Status unavailable",
       title: "Tunnels", name: "Name", token: "Token or Cloudflare installation command",
       show: "Show", hide: "Hide", add: "Add tunnel", saved: "Tunnel saved.",
@@ -116,8 +118,9 @@
     const duration = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
       .map(value => String(value).padStart(2, "0")).join(":");
     row.label.textContent = text[state] + (state === "connected" ? " · " + duration : "");
+    if (state === "retrying") row.label.textContent += ` ${row.retryIn} s`;
     row.label.dataset.state = state;
-    row.active = ["starting", "connected", "reconnecting", "checking"].includes(state);
+    row.active = ["starting", "connected", "reconnecting", "checking", "retrying"].includes(state);
     row.automatic.textContent = text.automatic;
     row.button.textContent = row.active ? text.stop : text.start;
     row.edit.textContent = text.edit;
@@ -139,9 +142,9 @@
       if (request !== revision) return;
       processes = observed;
       renderExternal();
-      for (const { id, state, seconds } of states) {
+      for (const { id, state, seconds, retryIn } of states) {
         const row = rows.get(id);
-        if (row) render(Object.assign(row, { state, seconds }));
+        if (row) render(Object.assign(row, { state, seconds, retryIn }));
       }
     } catch {
       if (request === revision) rows.forEach(row => render(Object.assign(row, { state: "unknown" })));

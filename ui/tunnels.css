@@ -47,7 +47,7 @@
 #tunnels li div { flex: 1 1 16rem; min-width: 0; }
 #tunnels li span { font-variant-numeric: tabular-nums; color: var(--secondary); }
 #tunnels li [data-state=connected] { color: var(--success); }
-#tunnels li [data-state=error] { color: var(--error); }
+#tunnels li :is([data-state=error], [data-state=rejected]) { color: var(--error); }
 #tunnels .start-now[hidden] { display: none; }
 #tunnels .actions { flex-wrap: wrap; }
 #tunnels dialog {
