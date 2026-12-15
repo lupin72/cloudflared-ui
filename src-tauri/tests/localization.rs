@@ -37,6 +37,7 @@ fn main() {
         let identifier = format!("io.github.lupin72.localization-test-{nonce}");
         let dir = std::env::temp_dir().join(&identifier);
         std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("tunnels.json"), r#"[{"name":"Synthetic","id":"11111111-2222-4333-8444-555555555555","autoStart":false}]"#).unwrap();
         let passed = ["(it-IT)", "(it-IT)", "(en-US)", "(en-US)"]
             .iter()
             .enumerate()
@@ -210,6 +211,34 @@ fn main() {
 }
 
 fn expect_language(window: &WebviewWindow, preference: &str, locale: &str) {
+    let menu = window.state::<tauri::menu::Menu<tauri::Wry>>();
+    // State and language changes schedule a single refresh on the macOS main thread.
+    let summary = if locale == "it" {
+        "Connessi 0/1"
+    } else {
+        "Connected 0/1"
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !menu
+        .get("summary")
+        .is_some_and(|item| item.as_menuitem_unchecked().text().unwrap() == summary)
+    {
+        assert!(Instant::now() < deadline, "Expected menu summary {summary}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let item = |id: &str| menu.get(id).unwrap().as_menuitem_unchecked().clone();
+    assert!(item("start-all").is_enabled().unwrap());
+    assert!(!item("stop-all").is_enabled().unwrap());
+    let start = item("start:11111111-2222-4333-8444-555555555555");
+    let (all, row) = if locale == "it" {
+        ("Avvia tutti", "Avvia Synthetic · Fermo")
+    } else {
+        ("Start all", "Start Synthetic · Stopped")
+    };
+    assert_eq!(item("start-all").text().unwrap(), all);
+    assert_eq!(start.text().unwrap(), row);
+    let tray = window.app_handle().tray_by_id("status").unwrap();
+    assert!(tray.rect().unwrap().is_some());
     let (label, tunnels) = if locale == "it" {
         ("Lingua", "Tunnel")
     } else {
