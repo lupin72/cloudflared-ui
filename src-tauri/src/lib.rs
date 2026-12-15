@@ -1,5 +1,6 @@
 mod cloudflared;
 mod language;
+mod tray;
 mod tunnels;
 mod updates;
 use tauri::{tray::TrayIconBuilder, ActivationPolicy, AppHandle, Emitter, Manager};
@@ -64,9 +65,10 @@ fn builder_with_releases(
                         }
                     }
                     "quit" => quit(app.clone()),
-                    _ => {}
+                    id => tray::control(app, id),
                 })
                 .build(app)?;
+            tray::install(app.handle(), menu)?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -92,6 +94,8 @@ fn builder_with_releases(
             tunnels::controls::tunnel_status,
             tunnels::controls::start_tunnel,
             tunnels::controls::stop_tunnel,
+            tunnels::quick::start_all,
+            tunnels::quick::quick_status,
             tunnels::quick::stop_all,
             tunnels::list_tunnels
         ])

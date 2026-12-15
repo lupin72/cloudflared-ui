@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
-use tauri::State;
+use tauri::{Emitter, State};
 
 pub(crate) mod controls;
 pub(crate) mod quick;
@@ -72,7 +72,8 @@ pub(crate) fn list_tunnels(store: State<'_, Store>) -> Result<Vec<Tunnel>, &'sta
 }
 
 #[tauri::command]
-pub(crate) fn add_tunnel(
+pub(crate) fn add_tunnel<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     store: State<'_, Store>,
     name: String,
     token: String,
@@ -107,6 +108,7 @@ pub(crate) fn add_tunnel(
             .map_err(|_| "cleanup")?;
         return Err("storage");
     }
+    let _ = app.emit("tunnels-changed", ());
     Ok(tunnel)
 }
 
