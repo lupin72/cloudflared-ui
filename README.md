@@ -53,6 +53,14 @@ Per ripetere la verifica dal menu con l’app in esecuzione
 3. Riapri la finestra dalla nuvola e verifica che l’app sia ancora assente dal Dock.
 4. Scegli **Esci** e verifica che la nuvola scompaia e il comando nel terminale termini.
 
+## Log locali
+
+In **Log in tempo reale** scegli **Storico** per consultare le righe salvate e accedere alle azioni di copia, esportazione e cancellazione. Per tutti i tunnel insieme l’app conserva fino a **sette giorni** dalla ricezione e **256 KiB** di eventi JSON Lines (UTF-8, metadati inclusi) in `history.jsonl` nella cartella dati dell’app. Quando si supera il limite escono prima le righe meno recenti. La scadenza viene applicata alla lettura e alla scrittura, inclusa la lettura alla riapertura. La rotazione può usare un secondo file temporaneo fino a 256 KiB durante la sostituzione atomica.
+
+Rust oscura le credenziali prima di inviare e salvare le righe. **Copia** ed **Esporta** usano entrambi i filtri attivi e includono l’ID del tunnel, il livello, lo stream, il testo e l’ora di ricezione in secondi Unix. L’esportazione crea un nuovo file `cloudflared-*.jsonl` in Download. Prima di condividerlo controlla comunque eventuali dati personali, nomi host e indirizzi.
+
+**Cancella tutto** rimuove lo storico locale di tutti i tunnel anche se sono attivi dei filtri. I tunnel attivi possono generare nuovi eventi. Le copie già esportate e gli appunti rimangono indipendenti.
+
 ## Lingua e aspetto
 
 In **Preferenze → Lingua** scegli **Come macOS**, **Italiano** o **English**. La scelta vale per la finestra e il menu della nuvola, anche al riavvio. La modalità automatica legge la lingua principale del Mac all’avvio e quando viene selezionata. Per le lingue non supportate usa l’inglese. La finestra segue l’aspetto chiaro o scuro di macOS.

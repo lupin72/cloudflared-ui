@@ -139,3 +139,130 @@ fn long_non_secret_paths_are_preserved_verbatim() {
     let line = events.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(line["text"], format!("INF binary {path}"));
 }
+
+#[test]
+fn history_reopens_with_only_redacted_output() {
+    let s = Session::new("read -r token; echo \"ERR failed $token password=synthetic-secret\"");
+    let events = logs(&s);
+    s.action("start_tunnel").unwrap();
+    let live = events.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(live["text"], "ERR failed [REDACTED] password=[REDACTED]");
+    s.event("starting");
+    assert_eq!(
+        s.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        json!({"id":ID,"state":"retrying","seconds":0,"retryIn":1})
+    );
+    s.action("stop_tunnel").unwrap();
+    let reopened = Session::open("", Some(s._dir.path()));
+    let history = reopened.call("log_history", json!({})).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(history[0]["text"], live["text"]);
+    assert_eq!(history[0]["id"], ID);
+    assert!(!history.to_string().contains("synthetic-secret"));
+    assert!(!history.to_string().contains(&token()));
+}
+
+#[test]
+fn history_keeps_only_the_newest_quarter_mib_for_up_to_seven_days() {
+    let s = Session::new(
+        r#"
+        i=1
+        while [ "$i" -le 17 ]; do
+            printf 'INF %s %15500s\n' "$i" x
+            i=$((i+1))
+        done
+    "#,
+    );
+    let events = logs(&s);
+    s.action("start_tunnel").unwrap();
+    for _ in 0..17 {
+        events.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+    s.action("stop_tunnel").unwrap();
+    s.elapsed.store(604799, Ordering::Relaxed);
+    let history = s.call("log_history", json!({})).unwrap();
+    let lines = history.as_array().unwrap();
+    assert_eq!(lines.len(), 16);
+    assert!(lines[0]["text"].as_str().unwrap().starts_with("INF 2 "));
+    assert!(lines[15]["text"].as_str().unwrap().starts_with("INF 17 "));
+    s.elapsed.store(604801, Ordering::Relaxed);
+    assert_eq!(s.call("log_history", json!({})), Ok(json!([])));
+    let reopened = Session::open("", Some(s._dir.path()));
+    assert_eq!(reopened.call("log_history", json!({})), Ok(json!([])));
+}
+
+#[test]
+fn copy_and_export_share_only_matching_safe_events() {
+    let other_id = "11111111-2222-4333-8444-555555555555";
+    let other = STANDARD.encode(
+        String::from_utf8(STANDARD.decode(token()).unwrap())
+            .unwrap()
+            .replace(ID, other_id),
+    );
+    let s = Session::new(&format!(
+        r#"
+        read -r credential
+        if test "$credential" = '{other}'; then
+            echo 'ERR excluded tunnel'
+        else
+            echo 'INF excluded level'
+            printf 'ERR caffè %s %s Authorization: Bearer synthetic-secret\n' "$credential" 'password="one\"synthetic-tail"'
+        fi
+    "#
+    ));
+    s.call("add_tunnel", json!({ "name":"Synthetic", "token":other }))
+        .unwrap();
+    let events = logs(&s);
+    s.action("start_tunnel").unwrap();
+    s.call("start_tunnel", json!({"id":other_id})).unwrap();
+    for _ in 0..3 {
+        events.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+    let share = |destination: &str| {
+        s.call(
+            "share_logs",
+            json!({"destination":destination,"id":ID,"level":"error"}),
+        )
+        .unwrap()
+    };
+    let filename = share("export");
+    let exported = fs::read_to_string(s._dir.path().join(filename.as_str().unwrap())).unwrap();
+    share("copy");
+    assert_eq!(
+        exported,
+        fs::read_to_string(s._dir.path().join("clipboard")).unwrap()
+    );
+    assert_eq!(exported.lines().count(), 1);
+    assert!(exported.contains(ID) && exported.contains("ERR caffè [REDACTED]"));
+    for secret in [
+        "excluded",
+        "synthetic-secret",
+        "synthetic-tail",
+        &token(),
+        &other,
+    ] {
+        assert!(!exported.contains(secret));
+    }
+}
+
+#[test]
+fn clear_removes_all_levels_across_restarts() {
+    let s = Session::new("echo 'INF a'; echo 'ERR b'");
+    let events = logs(&s);
+    s.action("start_tunnel").unwrap();
+    for _ in 0..2 {
+        events.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+    assert_eq!(
+        s.call("log_history", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    s.call("clear_logs", json!({})).unwrap();
+    assert_eq!(s.call("log_history", json!({})), Ok(json!([])));
+    let reopened = Session::open("", Some(s._dir.path()));
+    assert_eq!(reopened.call("log_history", json!({})), Ok(json!([])));
+}

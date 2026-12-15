@@ -1,5 +1,5 @@
 pub(crate) mod external;
-mod logs;
+pub(crate) mod logs;
 mod readiness;
 mod retry;
 use super::{list_tunnels, parse_token, Store};

@@ -23,7 +23,7 @@ impl Session {
     fn open(script: &str, data: Option<&std::path::Path>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("cloudflared");
-        fs::create_dir(&bin).unwrap();
+        fs::create_dir_all(&bin).unwrap();
         let path = bin.join("amd64");
         fs::write(
             &path,
@@ -40,17 +40,27 @@ impl Session {
             .success());
         let elapsed = Arc::new(AtomicU64::default());
         let keys = Memory::default();
-        let store = Store::new(data.unwrap_or(dir.path()).into(), keys.clone());
+        let mut store = Store::new(data.unwrap_or(dir.path()).into(), keys.clone());
+        let clock = elapsed.clone();
+        store.log_time = Box::new(move || 1_800_000_000 + clock.load(Ordering::Relaxed));
         let clock = elapsed.clone();
         let base = std::time::Instant::now();
         store.processes.lock().unwrap().now =
             Box::new(move || base + Duration::from_secs(clock.load(Ordering::Relaxed)));
+        let clipboard = dir.path().join("clipboard");
         let app = mock_builder()
+            .manage(crate::tunnels::controls::logs::Destinations {
+                downloads: Some(dir.path().into()),
+                clipboard: Box::new(move |data| fs::write(&clipboard, data)),
+            })
             .manage(crate::cloudflared::Bundle::simulated(dir.path().into()))
             .manage(store)
             .invoke_handler(tauri::generate_handler![
                 external::external_processes,
                 add_tunnel,
+                crate::tunnels::controls::logs::log_history,
+                crate::tunnels::controls::logs::clear_logs,
+                crate::tunnels::controls::logs::share_logs,
                 tunnel_status,
                 start_tunnel,
                 stop_tunnel,
