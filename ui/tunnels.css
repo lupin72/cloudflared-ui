@@ -1,0 +1,60 @@
+#tunnels {
+  margin-top: 1.25rem;
+  text-align: start;
+  border-top: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+}
+#tunnels h2 { font-size: 1.15rem; margin: .8rem 0; }
+#tunnels ul { list-style: none; padding: 0; margin: 0; }
+#tunnels li { overflow-wrap: anywhere; margin-bottom: .65rem; }
+#tunnels small { display: block; opacity: .7; }
+#tunnels label { display: block; font-size: .9rem; margin: .55rem 0 .25rem; }
+#tunnels input, #tunnels button {
+  font: inherit;
+  padding: .35rem .6rem;
+  border-radius: .45rem;
+  border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+}
+#tunnels input { box-sizing: border-box; width: 100%; min-width: 0; }
+#tunnels button { flex-shrink: 0; }
+#tunnels .credential, #tunnels .actions {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+#tunnels .actions { margin-top: .8rem; font-size: .9rem; }
+#tunnels button[type=submit] {
+  background: #fa9236;
+  color: #281200;
+  font-weight: 600;
+}
+#tunnels button:disabled { opacity: .55; }
+#tunnels .start-now, #tunnels li {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+  margin-top: .75rem;
+}
+#tunnels .start-now input { width: auto; margin: 0; }
+#tunnels .start-now label { margin: 0; }
+#tunnels li {
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+#tunnels li div { flex: 1 1 16rem; min-width: 0; }
+#tunnels li span { font-variant-numeric: tabular-nums; color: var(--secondary); }
+#tunnels li [data-state=connected] { color: var(--success); }
+#tunnels li :is([data-state=error], [data-state=rejected]) { color: var(--error); }
+#tunnels .start-now[hidden] { display: none; }
+#tunnels .actions { flex-wrap: wrap; }
+#tunnels dialog {
+  max-width: min(24rem, 75vw);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#tunnels dialog::backdrop { background: rgb(0 0 0 / 35%); }
+#tunnels .confirm { color: var(--error); }

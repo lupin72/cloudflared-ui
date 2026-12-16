@@ -1,0 +1,46 @@
+[package]
+name = "cloudflared-ui"
+version = "1.0.0"
+edition = "2021"
+
+[build-dependencies]
+cc = "1"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+flate2 = "1"
+libc = "0.2"
+objc2 = "0.6"
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSLocale", "NSArray", "NSString"] }
+security-framework = "3"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+tauri = { version = "2.13", features = ["tray-icon"] }
+tempfile = "3"
+uuid = "1"
+
+[dev-dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSRunningApplication"] }
+tauri = { version = "2.13", features = ["test"] }
+uuid = { version = "1", features = ["v4"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[[test]]
+name = "lifecycle"
+harness = false
+
+[[test]]
+name = "tunnel_form"
+harness = false
+
+[[test]]
+name = "localization"
+harness = false

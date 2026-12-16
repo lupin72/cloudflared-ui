@@ -1,0 +1,27 @@
+#logs { min-width: 0; }
+#logs h2 { margin: 0 2px 8px; font-size: inherit; }
+#logs div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#logs select { font: inherit; max-width: 100%; }
+#log-tunnel { flex: 1; min-width: 120px; }
+#logs p { margin: 10px 2px 0; color: var(--secondary); }
+#logs ol {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 12px;
+}
+#logs ol:empty { display: none; }
+#logs li { padding: 9px 12px; color: var(--secondary); overflow-wrap: anywhere; }
+#logs li + li { border-top: 1px solid var(--border); }
+#logs code { display: block; white-space: pre-wrap; color: var(--text); }
+#logs [data-level="warning"] strong::before { content: "⚠ "; }
+#logs [data-level="error"] strong { color: var(--error); }
+#logs .log-heading { justify-content: space-between; margin-bottom: 8px; }
+#logs .log-heading h2 { margin: 0; }
+#logs button { font: inherit; }
+#logs #log-actions { margin-top: 10px; }
+#logs [hidden], #logs [role="status"]:empty { display: none; }
+#log-clear { margin-left: auto; color: var(--error); }

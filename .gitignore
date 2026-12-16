@@ -13,3 +13,7 @@ src-tauri/gen/
 *.p12
 *.key
 .scratch/
+
+/src-tauri/cloudflared/amd64
+/src-tauri/cloudflared/arm64
+/src-tauri/.cloudflared.*/

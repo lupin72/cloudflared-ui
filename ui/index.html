@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cloudflared UI</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="language.js"></script>
+    <link rel="stylesheet" href="tunnels.css">
+    <link rel="stylesheet" href="logs.css">
+    <script defer src="logs.js"></script>
+    <script defer src="tunnels.js"></script>
+    <script defer src="version.js"></script>
+    <script type="module" src="updates.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true">
+          <path d="M11 24H8A7 7 0 0 1 7 10.1A9.5 9.5 0 0 1 25 12A6 6 0 0 1 25 24H21V19A5 5 0 0 0 11 19ZM15 20H17L20 27H16.6L16 22L15.4 27H12Z"/>
+        </svg>
+        <h1>Cloudflared UI</h1>
+        <span class="session-status">
+          <span aria-hidden="true">✓</span>
+          <span data-i18n="active">App running</span>
+        </span>
+      </header>
+
+      <section id="tunnels" aria-labelledby="tunnel-title">
+        <h2 id="tunnel-title"></h2>
+        <p id="login-warning" role="alert" hidden></p>
+        <ul></ul>
+        <div id="external" hidden>
+          <h3></h3>
+          <ul id="external-list"></ul>
+        </div>
+        <form autocomplete="off">
+          <label for="tunnel-name"></label>
+          <input id="tunnel-name" required>
+          <label for="tunnel-token"></label>
+          <div class="credential">
+            <input id="tunnel-token" type="password" autocomplete="off"
+                   spellcheck="false" autocapitalize="off" required>
+            <button type="button" aria-controls="tunnel-token"></button>
+          </div>
+          <div class="start-now">
+            <input id="start-now" type="checkbox">
+            <label for="start-now"></label>
+            <input id="auto-start" type="checkbox">
+            <label for="auto-start"></label>
+          </div>
+          <div class="actions">
+            <span role="status"></span>
+            <button class="cancel" type="button" hidden></button>
+            <button type="submit" disabled></button>
+          </div>
+        </form>
+        <dialog aria-labelledby="remove-title">
+          <strong id="remove-title"></strong>
+          <p></p>
+          <div class="actions">
+            <button class="cancel" type="button" autofocus></button>
+            <button class="confirm" type="button"></button>
+          </div>
+        </dialog>
+      </section>
+
+      <section id="logs" aria-labelledby="logs-title">
+        <div class="log-heading">
+          <h2 id="logs-title"></h2>
+          <button type="button" id="log-history"></button>
+        </div>
+        <div>
+          <label for="log-tunnel">Tunnel</label>
+          <select id="log-tunnel"><option value=""></option></select>
+          <label for="log-level"></label>
+          <select id="log-level">
+            <option value=""></option>
+            <option value="info"></option>
+            <option value="warning"></option>
+            <option value="error"></option>
+          </select>
+        </div>
+        <div id="log-actions" hidden>
+          <button type="button" id="log-copy" disabled></button>
+          <button type="button" id="log-export" disabled></button>
+          <button type="button" id="log-clear" disabled></button>
+          <button type="button" id="log-cancel" hidden></button>
+        </div>
+        <p></p>
+        <p role="status"></p>
+        <ol role="log" tabindex="0" aria-labelledby="logs-title"></ol>
+      </section>
+
+      <section class="settings" aria-labelledby="preferences">
+        <h2 id="preferences" data-i18n="preferences">Preferences</h2>
+        <div class="language-row">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <ellipse cx="12" cy="12" rx="4" ry="10"/>
+            <path d="M2 12h20"/>
+          </svg>
+          <label for="language" data-i18n="language">Language</label>
+          <select id="language" disabled>
+            <option value="system" data-i18n="system">System default</option>
+            <option value="it" lang="it">Italiano</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </div>
+        <p role="alert" hidden></p>
+        <div class="updates">
+          <div>
+            <div id="app-version"></div>
+            <strong id="cloudflared-version" role="status"></strong>
+            <div id="update-result" role="status"></div>
+            <small id="last-check"></small>
+          </div>
+          <button type="button" id="check-update" data-i18n="checkUpdate" disabled>Check for updates</button>
+          <button type="button" id="install-update" hidden></button>
+          <button type="button" id="restore-update" hidden></button>
+          <span id="install-result" role="status"></span>
+          <dialog id="confirm-update" aria-labelledby="change-title">
+            <h3 id="change-title"></h3>
+            <p></p>
+            <ul></ul>
+            <button type="button" id="cancel-update" autofocus></button>
+            <button type="button" id="apply-update"></button>
+          </dialog>
+        </div>
+        <p data-i18n="hint">Closing this window keeps the app running. Use the cloud in the menu bar to reopen it or quit.</p>
+      </section>
+    </main>
+  </body>
+</html>
