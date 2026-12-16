@@ -1,6 +1,8 @@
 #[path = "lifecycle/version.rs"]
 mod version;
 // A native macOS event loop must run on the main thread.
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
 use std::{sync::mpsc, thread, time::Duration};
 use tauri::{webview::PageLoadEvent, Listener, Manager};
 
@@ -44,6 +46,17 @@ fn main() {
         assert!(tray.rect().unwrap().is_some());
         let window = handle.get_webview_window("main").unwrap();
         assert!(!window.is_visible().unwrap());
+        let policy = || {
+            let (send, receive) = mpsc::channel();
+            handle
+                .run_on_main_thread(move || {
+                    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+                    send.send(app.activationPolicy()).unwrap();
+                })
+                .unwrap();
+            receive.recv_timeout(timeout).unwrap()
+        };
+        assert_eq!(policy(), Policy::Accessory);
         version::check(&window);
         let original = window.ns_window().unwrap();
         let open = || {
@@ -55,6 +68,15 @@ fn main() {
                 r#""visible""#
             );
             assert!(window.is_visible().unwrap());
+            assert_eq!(policy(), Policy::Regular);
+            let deadline = std::time::Instant::now() + timeout;
+            while !window.is_focused().unwrap() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Expected window focus"
+                );
+                thread::sleep(Duration::from_millis(50));
+            }
             assert_eq!(handle.webview_windows().len(), 1);
             assert_eq!(
                 handle
@@ -94,6 +116,7 @@ fn main() {
 
         window.close().unwrap();
         assert_eq!(events.recv_timeout(timeout).expect("close"), r#""hidden""#);
+        assert_eq!(policy(), Policy::Accessory);
         assert!(!window.is_visible().unwrap());
         open();
 

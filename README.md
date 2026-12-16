@@ -37,7 +37,7 @@ cd src-tauri
 cargo run --locked
 ```
 
-La nuvola compare nella barra dei menu. All’avvio la finestra è nascosta e l’app non mantiene un’icona nel Dock.
+La nuvola compare nella barra dei menu. All’avvio la finestra è nascosta. L’icona dell’app compare nel Dock quando apri la finestra e scompare quando la chiudi.
 
 ## Avviare e fermare un tunnel
 
@@ -73,13 +73,13 @@ Seleziona **Avvio automatico** nel modulo di aggiunta o nella riga di un tunnel.
 
 ## Verifica del ciclo di vita
 
-In una sessione grafica macOS esegui `cargo test --locked` da `src-tauri`. Il test apre una WebView reale, invoca i comandi Tauri e verifica gli eventi di sessione, la visibilità e l’identità della finestra nativa.
+In una sessione grafica macOS esegui `cargo test --locked` da `src-tauri`. Il test apre una WebView reale, invoca i comandi Tauri e verifica gli eventi di sessione, la modalità di attivazione di macOS, la visibilità e l’identità della finestra nativa.
 
 Per ripetere la verifica dal menu con l’app in esecuzione
 
-1. Scegli **Apri Cloudflared UI** due volte e verifica che compaia una sola finestra.
-2. Chiudila con il pulsante rosso. La nuvola deve rimanere nella barra dei menu.
-3. Riapri la finestra dalla nuvola e verifica che l’app sia ancora assente dal Dock.
+1. Scegli **Apri Cloudflared UI** due volte e verifica che compaiano una sola finestra in primo piano e l’icona nel Dock.
+2. Chiudila con il pulsante rosso. L’icona deve scomparire dal Dock e la nuvola deve rimanere nella barra dei menu.
+3. Riapri la finestra dalla nuvola e verifica che l’icona ricompaia nel Dock.
 4. Scegli **Esci** e verifica che la nuvola scompaia e il comando nel terminale termini.
 
 ## Log locali
