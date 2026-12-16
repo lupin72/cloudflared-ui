@@ -71,7 +71,7 @@ fn builder_with_releases(
             updates::start(app.handle(), fetch)?;
             tunnels::startup::restore(app.handle());
             TrayIconBuilder::with_id("status")
-                .icon_templated(tauri::include_image!("icons/icon.png"))
+                .icon_templated(tauri::include_image!("icons/tray.png"))
                 .tooltip("Cloudflared UI")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {
