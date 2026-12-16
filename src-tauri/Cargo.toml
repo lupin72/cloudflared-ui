@@ -25,6 +25,7 @@ tempfile = "3"
 uuid = "1"
 
 [dev-dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSRunningApplication"] }
 tauri = { version = "2.13", features = ["test"] }
 uuid = { version = "1", features = ["v4"] }
 

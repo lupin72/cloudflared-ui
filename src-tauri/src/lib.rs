@@ -13,6 +13,7 @@ fn open_window<R: tauri::Runtime>(app: AppHandle<R>) -> tauri::Result<()> {
         .ok_or(tauri::Error::WindowNotFound)?;
     window.unminimize()?;
     window.show()?;
+    app.set_activation_policy(ActivationPolicy::Regular)?;
     window.set_focus()?;
     app.emit("session", "visible")
 }
@@ -94,7 +95,12 @@ fn builder_with_releases(
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                if let Err(error) = window.hide().and_then(|_| window.emit("session", "hidden")) {
+                if let Err(error) = window.hide().and_then(|_| {
+                    window
+                        .app_handle()
+                        .set_activation_policy(ActivationPolicy::Accessory)?;
+                    window.emit("session", "hidden")
+                }) {
                     eprintln!("Chiusura della finestra non riuscita: {error}");
                 }
             }
